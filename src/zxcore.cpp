@@ -361,7 +361,9 @@ static uint8_t io_read_dev(ZX& z, uint16_t addr) {
         }
         return v | (z.ear ? 0x40 : 0);
     }
-    if (z.model == 128 && (addr & 0x8002) == 0x8000) return ay_read(z, addr);
+    // the AY answers only for a register it has: its upper four address bits select the chip (0000 on an 8912),
+    // so with 16 or more selected nothing drives the bus (tests/test_ay_read.py)
+    if (z.model == 128 && (addr & 0x8002) == 0x8000 && z.ay.addr < AY38910_NUM_REGISTERS) return ay_read(z, addr);
     if (z.div_fitted && (addr & 0xFF) == 0xEB && z.spi_gap) return spi_gap_access(z, 0xFF, true);
     if (z.div_fitted && (addr & 0xFF) == 0xEB) {
         // SPI: an IN returns what the *previous* transfer received, and starts
