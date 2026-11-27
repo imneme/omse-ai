@@ -1,6 +1,6 @@
 # omse-ai
 
-**One More Spectrum Emulator, Accessible and Instrumented.** A ZX Spectrum 48K and 128K with no window, no speaker and no keyboard, driven from scripts or Python. It types BASIC in the way people did in 1983, keyword by keyword; it loads and saves tapes, takes snapshots, stops at breakpoints; and it reports what happened as text and numbers as well as pictures and sound.
+**One More Spectrum Emulator, Accessible and Instrumented.** A ZX Spectrum 48K, 128K and +2A with no window, no speaker and no keyboard, driven from scripts or Python. It types BASIC in the way people did in 1983, keyword by keyword; it loads and saves tapes, takes snapshots, stops at breakpoints; and it reports what happened as text and numbers as well as pictures and sound.
 
 ```
 $ ./speccy.py do 'enter 10 PRINT AT 10,6; INK 2; "hello, spectrum"' 'enter RUN' 'ready' 'wait 50' 'screen'
@@ -75,7 +75,7 @@ MANUAL.md has every step and every lesson learned. AGENTS.md is the short list o
 
 ## Bring your own ROMs
 
-omse-ai doesn't include the Spectrum's ROMs. Put `48.rom` (and `128-0.rom` and `128-1.rom` for the 128) in `roms/`, or set `OMSE_AI_ROMS` to a folder that has them. They're the file names most emulators use. To download them:
+omse-ai doesn't include the Spectrum's ROMs. Put `48.rom` (and `128-0.rom` and `128-1.rom` for the 128, `plus2a-0.rom` .. `plus2a-3.rom` for the +2A: docs/plus2a.md) in `roms/`, or set `OMSE_AI_ROMS` to a folder that has them. They're the file names most emulators use. To download them:
 
 ```sh
 cd roms
@@ -100,7 +100,7 @@ curl -fLO "$base/48.rom" && curl -fLO "$base/128-0.rom" && curl -fLO "$base/128-
 | `zxkeys.py` | the keyboard tables, read from the ROM; BASIC text to tokens and back; the screen reader |
 | `zxay.py` | the AY made visible: register log to notes, a piano roll, a note list, a WAV |
 | `zxdis.py` | Z80 disassembly of the ROM or a file |
-| `src/zxcore.cpp` | the machine itself, a C library: Z80, ULA, keyboard, tape traps, 128K paging, AY, divMMC, logs |
+| `src/zxcore.cpp` | the machine itself, a C library: Z80, ULA, keyboard, tape traps, 128K and +2A paging, AY, divMMC, logs |
 | `src/sdcard.h` | the divMMC's SD card, in SPI mode |
 | `next.py` | the `Next` class: a Spectrum Next (core 3.02.02) for Python, over `src/nextcore.cpp` |
 | `src/nextcore.cpp`, `src/next_*.h`, `src/next_dma_bus.inc` | the Next itself: the 28 MHz clock, the ULA and contention, memory and ports, the registers, video layers and sprites, the copper, CTC, DMA, UARTs, I2C and RTC, audio, divMMC and the multiface, written from the core's VHDL with line citations |

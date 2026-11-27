@@ -30,8 +30,13 @@ LIB_SOURCES = sorted(p for p in (HERE / 'src').iterdir() if p.suffix in ('.cpp',
                                                                                            # as make sees it
 
 # The ROMs: a folder holding 48.rom, 128-0.rom and 128-1.rom (the names OMSE
-# and most emulators use).  $OMSE_AI_ROMS, or roms/ next to this file.
+# and most emulators use), and for the +2A plus2a-0.rom .. plus2a-3.rom (its v4.1
+# ROM in four 16K parts) or, failing those, plus3-0.rom .. plus3-3.rom (the +3's
+# v4.0, which runs on a +2A too; Fuse's names).  $OMSE_AI_ROMS, or roms/ here.
 ROM_NAMES = {'48': '48.rom', '128-0': '128-0.rom', '128-1': '128-1.rom'}
+ROM_NAMES.update({f'plus2a-{k}': f'plus2a-{k}.rom' for k in range(4)})
+ROM_NAMES.update({f'plus3-{k}': f'plus3-{k}.rom' for k in range(4)})
+MODELS = (48, 128, '+2a')
 ROM_SIZE = 16384
 
 
@@ -59,6 +64,25 @@ def roms_dir():
     """Where the ROMs are looked for: $OMSE_AI_ROMS, else roms/ in the repository."""
     env = os.environ.get('OMSE_AI_ROMS')
     return Path(env).expanduser() if env else HERE / 'roms'
+
+
+def plus2a_roms(paths=None):
+    """The +2A's four 16K ROMs: plus2a-0.rom .. plus2a-3.rom from roms_dir() (or plus3-*.rom), or `paths`,
+    four 16K files or one 64K image (as Garry Lancaster's +3e ROMs come, the 'E' file)."""
+    if paths is None:
+        try:
+            return [rom_bytes(f'plus2a-{k}') for k in range(4)]
+        except ROMError:
+            return [rom_bytes(f'plus3-{k}') for k in range(4)]
+    if isinstance(paths, (str, Path)):
+        data = Path(paths).expanduser().read_bytes()
+        if len(data) != 4 * ROM_SIZE:
+            raise ROMError(f'{paths} is {len(data)} bytes; a +2A ROM image in one file is {4 * ROM_SIZE}.')
+        return [data[k * ROM_SIZE:(k + 1) * ROM_SIZE] for k in range(4)]
+    paths = list(paths)
+    if len(paths) != 4:
+        raise ValueError(f'a +2A has four ROMs, not {len(paths)}')
+    return [rom_bytes(f'plus2a-{k}', p) for k, p in enumerate(paths)]
 
 
 def rom_bytes(which='48', path=None):
@@ -146,6 +170,8 @@ def _load_lib():
         'zx_frame': ([P], U64), 'zx_render_static': ([P], None),
         'zx_frame_pos': ([P], I), 'zx_frame_len': ([P], I),
         'zx_make_128': ([P, ctypes.c_char_p, ctypes.c_char_p], None), 'zx_model': ([P], I),
+        'zx_make_plus2a': ([P, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p], None),
+        'zx_paging2': ([P], I),
         'zx_clock': ([P], I), 'zx_paging': ([P], I), 'zx_bank': ([P, I], P), 'zx_poke': ([P, I, I], None),
         'zx_ay_record': ([P, I], None), 'zx_ay_rate': ([], I),
         'zx_ay_samples_len': ([P], I), 'zx_ay_samples_get': ([P, ctypes.POINTER(ctypes.c_float)], None),
@@ -180,27 +206,36 @@ def _load_lib():
 
 
 class Speccy:
-    """One Spectrum: a 48K, or with model=128 a Spectrum 128 at its menu.
-    Boots the ROM unless given a snapshot.  The ROMs come from roms_dir()
-    ($OMSE_AI_ROMS or roms/); rom= overrides the 48K ROM's path, and
-    roms128=(rom0, rom1) the 128's."""
+    """One Spectrum: a 48K, with model=128 a Spectrum 128 at its menu, or with
+    model='+2a' a black +2A (no disk drive) at its menu.  Boots the ROM unless
+    given a snapshot.  The ROMs come from roms_dir() ($OMSE_AI_ROMS or roms/);
+    rom= overrides the 48K ROM's path, roms128=(rom0, rom1) the 128's, and
+    roms_plus2a the +2A's: four 16K paths, or one 64K image (Garry Lancaster's +3e
+    ROMs come both ways: docs/plus2a.md)."""
 
-    def __init__(self, sna=None, rom=None, boot_frames=None, model=None, roms128=None):
+    def __init__(self, sna=None, rom=None, boot_frames=None, model=None, roms128=None, roms_plus2a=None):
         if model is None:             # a 48K, unless a 128K snapshot says otherwise
             model = 128 if sna and Path(sna).stat().st_size >= SNA128 else 48
-        if model not in (48, 128):
-            raise ValueError(f'model is 48 or 128, not {model!r}')
+        if isinstance(model, str):
+            model = model.lower()
+        if model not in MODELS:
+            raise ValueError(f"model is 48, 128 or '+2a', not {model!r}")
         # read the ROMs first, so a missing one is reported before anything else happens
         if model == 128:
             r0, r1 = roms128 or (None, None)
             r0, r1 = rom_bytes('128-0', r0), rom_bytes('128-1', r1)
             self.rom = r1                 # the 48K BASIC ROM: token and key tables
+        elif model == '+2a':
+            p4 = plus2a_roms(roms_plus2a)
+            self.rom = p4[3]              # ROM 3 is its 48 BASIC
         else:
             self.rom = rom_bytes('48', rom)
         self.lib = _load_lib()
         self.z = self.lib.zx_new()
         if model == 128:
             self.lib.zx_make_128(self.z, r0, r1)
+        elif model == '+2a':
+            self.lib.zx_make_plus2a(self.z, *p4)
         else:
             self.lib.zx_load_rom(self.z, self.rom, len(self.rom))
         self.model = model
@@ -294,8 +329,8 @@ class Speccy:
     # -- snapshots -----------------------------------------------------------
     def load_sna(self, path):
         data = Path(path).read_bytes()
-        if len(data) >= SNA128 and self.model != 128:
-            raise ValueError(f'{path}: a 128K snapshot ({len(data)} bytes) needs Speccy(model=128)')
+        if len(data) >= SNA128 and self.model == 48:
+            raise ValueError(f'{path}: a 128K snapshot ({len(data)} bytes) needs Speccy(model=128) or a +2A')
         if self.lib.zx_load_sna(self.z, data, len(data)) != 0:
             raise ValueError(f'{path}: not a SNA snapshot ({len(data)} bytes; a 48K SNA is 49,179, '
                              f'a 128K one 131,103 or 147,487)')
@@ -305,6 +340,8 @@ class Speccy:
     def save_sna(self, path):
         buf = (ctypes.c_uint8 * 147487)()
         n = self.lib.zx_save_sna(self.z, buf, len(buf))
+        if n == -2:
+            raise ValueError('a +2A in a special (all-RAM) paging mode: a SNA has no way to say so')
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_bytes(bytes(buf[:n]))
         return path

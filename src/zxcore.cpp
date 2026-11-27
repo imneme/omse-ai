@@ -1,4 +1,4 @@
-// zxcore.cpp: a headless ZX Spectrum 48K / 128K, as a C library for Python.
+// zxcore.cpp: a headless ZX Spectrum 48K / 128K / +2A, as a C library for Python.
 //
 // omse-ai (One More Spectrum Emulator, Accessible and Instrumented), begun
 // 2026-09-27.  Derived from OMSE (One More Spectrum Emulator) by Melissa
@@ -16,8 +16,14 @@
 //
 // 128K paging is done by *copying*: the CPU always sees a flat 64K (so Python
 // can read memory directly), and a page switch swaps 16K between the flat view
-// and the bank store.  Banks 5 and 2 live in the flat view at 0x4000/0x8000;
-// if one is also paged in at 0xC000, writes are mirrored to both copies.
+// and the bank store.  Each 16K slot of the flat view holds a ROM or a RAM bank
+// (slot[]); the bank store holds the banks no slot shows.  A bank shown in two
+// slots (bank 5 or 2 also at 0xC000) has its writes mirrored to both copies.
+//
+// The +2A (model 3: a black +2A, Amstrad's gate array, no disk drive) is the
+// 128's machinery with four ROMs, port 1FFD (the special all-RAM modes and the
+// ROM's high bit), its own contention (banks 4-7, memory cycles only) and a
+// 32-T interrupt.  docs/plus2a.md has each fact and its source.
 //
 // divMMC (fitted on request): the interface's paging, automap and SPI, and an
 // SD card on its card-select 0 (sdcard.h).  Paging is by copying too: while
@@ -74,14 +80,19 @@ struct ZX {
     int t_line = 224, lines = 312, screen_line0 = 64, int_len = 32;
     int clock = 3500000;
 
-    // 128K
-    uint8_t rom[2][0x4000];
+    // 128K and +2A
+    uint8_t rom[4][0x4000];   // 48K: ROM 1 only; 128: 0 editor, 1 48 BASIC; +2A: 0-3 (3: 48 BASIC)
     uint8_t bank[8][0x4000];  // store for banks not currently in the flat view
-    int slot3 = 0;            // bank at 0xC000
+    int slot[4] = {-2, 5, 2, 0};  // what each 16K of the flat view shows: a RAM bank, or ROM r as -1 - r
+    int mirror[4] = {-1, -1, -1, -1};  // the other slot showing the same bank (its writes go to both), or -1
+    bool cont_slot[4] = {false, true, false, false};  // the slot's bank is contended (128, +2A)
+    int basic_slot = -2;      // slot 0's value when the 48 BASIC ROM is in (the ROM traps work only then)
+    const uint8_t* scr = nullptr;  // the screen the ULA shows (bank 5, or 7), wherever it lives now
     int rom_sel = 0;
     bool screen7 = false;
     bool locked = false;
     uint8_t last_7ffd = 0;
+    uint8_t last_1ffd = 0;    // +2A
 
     // AY-3-8912
     ay38910_t ay;
@@ -165,43 +176,94 @@ struct ZX {
     SDCard sd;
 };
 
-// -- 128K paging --------------------------------------------------------------
+// -- 128K and +2A paging -------------------------------------------------------
 
-static void page_slot3(ZX& z, int nb) {
-    if (nb == z.slot3) return;
-    if (z.slot3 != 5 && z.slot3 != 2) memcpy(z.bank[z.slot3], z.mem + 0xC000, 0x4000);
-    if (nb == 5) memcpy(z.mem + 0xC000, z.mem + 0x4000, 0x4000);
-    else if (nb == 2) memcpy(z.mem + 0xC000, z.mem + 0x8000, 0x4000);
-    else memcpy(z.mem + 0xC000, z.bank[nb], 0x4000);
-    z.slot3 = nb;
-}
-
-static void page_rom(ZX& z, int r) {
-    if (r == z.rom_sel) return;
-    if (!z.div_mapped) memcpy(z.mem, z.rom[r], 0x4000);   // else it's copied in at divMMC's unmap
-    z.rom_sel = r;
-}
-
-static void write_7ffd(ZX& z, uint8_t v) {
-    if (z.model != 128 || z.locked) return;
-    page_slot3(z, v & 7);
-    page_rom(z, (v >> 4) & 1);
-    z.screen7 = v & 0x08;
-    z.locked = v & 0x20;
-    z.last_7ffd = v;
-}
+// Does slot s's copy in the flat view hold its contents now?  Not slot 0 while
+// divMMC memory is mapped over it (a RAM bank there lives in the store meanwhile).
+static inline bool slot_live(const ZX& z, int s) { return !(s == 0 && z.div_mapped); }
 
 // the bytes of a bank wherever it currently lives
 static uint8_t* bank_ptr(ZX& z, int b) {
-    if (b == 5) return z.mem + 0x4000;
-    if (b == 2) return z.mem + 0x8000;
-    if (b == z.slot3) return z.mem + 0xC000;
+    for (int s = 0; s < 4; s++)
+        if (z.slot[s] == b && slot_live(z, s)) return z.mem + s * 0x4000;
     return z.bank[b];
+}
+
+static void update_screen(ZX& z) {
+    z.scr = z.model == 48 ? z.mem + 0x4000 : bank_ptr(z, z.screen7 ? 7 : 5);
+}
+
+// Show these in the four slots (a RAM bank, or ROM r as -1 - r).  First every
+// bank leaving a slot goes home to the store, then each slot that changes is
+// filled: a bank from another slot that still shows it (the live copy), else
+// from the store; a ROM from its image.  Slot 0 under divMMC memory is left to
+// the store (div_refresh puts it back when the divMMC lets go).
+static void set_map(ZX& z, const int want[4]) {
+    for (int s = 0; s < 4; s++)
+        if (want[s] != z.slot[s] && z.slot[s] >= 0 && slot_live(z, s))
+            memcpy(z.bank[z.slot[s]], z.mem + s * 0x4000, 0x4000);
+    int old[4];
+    memcpy(old, z.slot, sizeof old);
+    for (int s = 0; s < 4; s++) {
+        if (want[s] == old[s]) continue;
+        z.slot[s] = want[s];
+        if (!slot_live(z, s)) continue;
+        uint8_t* dst = z.mem + s * 0x4000;
+        if (want[s] < 0) {
+            memcpy(dst, z.rom[-1 - want[s]], 0x4000);
+            continue;
+        }
+        int from = -1;
+        for (int u = 0; u < 4; u++)
+            if (u != s && old[u] == want[s] && want[u] == old[u] && slot_live(z, u)) from = u;
+        memcpy(dst, from >= 0 ? z.mem + from * 0x4000 : z.bank[want[s]], 0x4000);
+    }
+    for (int s = 0; s < 4; s++) {
+        z.mirror[s] = -1;
+        for (int u = 0; u < 4; u++)
+            if (u != s && z.slot[s] >= 0 && z.slot[u] == z.slot[s]) z.mirror[s] = u;
+        // contended: the odd banks on a 128, 4-7 on a +2A (wherever they're mapped)
+        int b = z.slot[s];
+        z.cont_slot[s] = b >= 0 && (z.model == 3 ? b >= 4 : (b & 1) != 0);
+    }
+    update_screen(z);
+}
+
+// The paging registers, as the machine reads them: 7FFD (bank at 0xC000, screen,
+// ROM, lock) and on a +2A 1FFD (special mode and its banks, or the ROM's high bit).
+static const int SPECIAL[4][4] = {{0, 1, 2, 3}, {4, 5, 6, 7}, {4, 5, 6, 3}, {4, 7, 6, 3}};
+static void apply_paging(ZX& z) {
+    const uint8_t v = z.last_7ffd, w = z.last_1ffd;
+    z.screen7 = v & 0x08;
+    z.locked = v & 0x20;
+    z.rom_sel = ((v >> 4) & 1) | (z.model == 3 ? ((w >> 1) & 2) : 0);
+    if (z.model == 3 && (w & 1)) {
+        set_map(z, SPECIAL[(w >> 1) & 3]);
+    } else {
+        const int want[4] = {-1 - z.rom_sel, 5, 2, v & 7};
+        set_map(z, want);
+    }
+}
+
+static void write_7ffd(ZX& z, uint8_t v) {
+    if (z.model == 48 || z.locked) return;
+    z.last_7ffd = v;
+    apply_paging(z);
+}
+
+static void write_1ffd(ZX& z, uint8_t v) {
+    if (z.model != 3 || z.locked) return;
+    z.last_1ffd = v;
+    apply_paging(z);
 }
 
 // -- divMMC paging -------------------------------------------------------------
 
-static const uint8_t* rom_now(const ZX& z) { return z.rom[z.model == 48 ? 1 : z.rom_sel]; }
+// What slot 0 shows when divMMC memory isn't over it: its ROM, or (a +2A's
+// special mode) its RAM bank, whose contents are in the store meanwhile.
+static const uint8_t* rom_now(const ZX& z) {
+    return z.slot[0] < 0 ? z.rom[-1 - z.slot[0]] : z.bank[z.slot[0]];
+}
 
 // The live 8K pages, back to their homes (only what could have been written).
 static void div_save(ZX& z) {
@@ -236,13 +298,17 @@ static void div_refresh(ZX& z) {
     if (map == z.div_mapped && (!map || (lo == z.div_lower && up == z.div_upper
                                          && lw == z.div_lower_wr && uw == z.div_upper_wr))) return;
     div_save(z);
+    if (map && !z.div_mapped && z.slot[0] >= 0)          // a RAM bank in slot 0 goes home first
+        memcpy(z.bank[z.slot[0]], z.mem, 0x4000);
     if (map) {
         memcpy(z.mem, lo == DIV_EEPROM ? z.div_eeprom : z.div_ram[lo].data(), 0x2000);
         memcpy(z.mem + 0x2000, z.div_ram[up].data(), 0x2000);
     } else if (z.div_mapped) {
         memcpy(z.mem, rom_now(z), 0x4000);
     }
+    const bool was = z.div_mapped;
     z.div_mapped = map;
+    if (map != was) update_screen(z);
     z.div_lower = lo;
     z.div_upper = up;
     z.div_lower_wr = lw;
@@ -255,6 +321,7 @@ static void div_power(ZX& z) {
         div_save(z);
         memcpy(z.mem, rom_now(z), 0x4000);
         z.div_mapped = false;
+        update_screen(z);
     }
     z.div_ctrl = 0;
     z.div_automap = false;
@@ -264,18 +331,16 @@ static void div_power(ZX& z) {
 }
 
 static inline void mem_write(ZX& z, uint16_t a, uint8_t v) {
-    if (a < 0x4000) {
-        if (z.div_mapped && (a < 0x2000 ? z.div_lower_wr : z.div_upper_wr)) z.mem[a] = v;
-        return;
+    const int s = a >> 14;
+    if (s == 0) {
+        if (z.div_mapped) {
+            if (a < 0x2000 ? z.div_lower_wr : z.div_upper_wr) z.mem[a] = v;
+            return;
+        }
+        if (z.slot[0] < 0) return;                      // ROM (a +2A's special modes put RAM here)
     }
     z.mem[a] = v;
-    if (z.slot3 == 5) {
-        if (a >= 0xC000) z.mem[a - 0x8000] = v;
-        else if (a < 0x8000) z.mem[a + 0x8000] = v;
-    } else if (z.slot3 == 2) {
-        if (a >= 0xC000) z.mem[a - 0x4000] = v;
-        else if (a >= 0x8000) z.mem[a + 0x4000] = v;
-    }
+    if (z.mirror[s] >= 0) z.mem[z.mirror[s] * 0x4000 + (a & 0x3FFF)] = v;
 }
 
 // -- the screen -----------------------------------------------------------------
@@ -289,7 +354,7 @@ static void draw8(ZX& z) {
     const int sl = z.line - z.screen_line0;
     const int sc = col - SCREEN_START_COL;
     if (sl >= 0 && sl < 192 && sc >= 0 && sc < 32) {
-        const uint8_t* scr = (z.model == 128 && z.screen7) ? bank_ptr(z, 7) : z.mem + 0x4000;
+        const uint8_t* scr = z.scr;
         uint16_t off = ((sl & 0xC0) << 5) | ((sl & 0x07) << 8) | ((sl & 0x38) << 2) | sc;
         uint8_t bits = scr[off];
         uint8_t attr = scr[0x1800 + (sl >> 3) * 32 + sc];
@@ -363,7 +428,7 @@ static uint8_t io_read_dev(ZX& z, uint16_t addr) {
     }
     // the AY answers only for a register it has: its upper four address bits select the chip (0000 on an 8912),
     // so with 16 or more selected nothing drives the bus (tests/test_ay_read.py)
-    if (z.model == 128 && (addr & 0x8002) == 0x8000 && z.ay.addr < AY38910_NUM_REGISTERS) return ay_read(z, addr);
+    if (z.model != 48 && (addr & 0x8002) == 0x8000 && z.ay.addr < AY38910_NUM_REGISTERS) return ay_read(z, addr);
     if (z.div_fitted && (addr & 0xFF) == 0xEB && z.spi_gap) return spi_gap_access(z, 0xFF, true);
     if (z.div_fitted && (addr & 0xFF) == 0xEB) {
         // SPI: an IN returns what the *previous* transfer received, and starts
@@ -397,6 +462,10 @@ static void io_write(ZX& z, uint16_t addr, uint8_t v) {
     if (z.model == 128) {
         if ((addr & 0x8002) == 0x8000) ay_write(z, addr, v);
         else if ((addr & 0x8002) == 0x0000) write_7ffd(z, v);
+    } else if (z.model == 3) {                // the +2A: 7FFD needs A14 high too; 1FFD (Fuse's machines_periph.c)
+        if ((addr & 0x8002) == 0x8000) ay_write(z, addr, v);
+        else if ((addr & 0xC002) == 0x4000) write_7ffd(z, v);
+        else if ((addr & 0xF002) == 0x1000) write_1ffd(z, v);
     }
     if (z.div_fitted) {                     // decoded on A0-A7 only
         switch (addr & 0xFF) {
@@ -486,7 +555,7 @@ static inline void beam(ZX& z) {
 
 // One T-state of the clock: the AY, the counters, the INT pin, the frame.
 static inline void advance(ZX& z) {
-    if (z.model == 128 && (z.t & 1) == 0) {
+    if (z.model != 48 && (z.t & 1) == 0) {
         // Recording observes the chip; it must not start its clock or DC
         // filter. A held level has already settled before capture begins.
         if (ay38910_tick(&z.ay) && z.ay_record) z.ay_samples.push_back(z.ay.sample);
@@ -516,11 +585,12 @@ static inline void advance(ZX& z) {
 // contended address at the wrong moment (docs/contention.md has the rule and its
 // sources). These are the pieces; tick() applies them.
 
-// Is this address contended?  4000-7FFF always (bank 5); on the 128, C000-FFFF
-// too while an odd bank (1, 3, 5, 7) is paged there.
+// Is this address contended?  4000-7FFF on a 48K; on a 128 wherever an odd bank
+// (1, 3, 5, 7) is paged (bank 5 at 4000, and C000 while an odd bank is there); on
+// a +2A wherever banks 4-7 are (its special modes put them anywhere).
 static inline bool contended(const ZX& z, uint16_t a) {
-    if ((a & 0xC000) == 0x4000) return true;
-    return z.model == 128 && (a & 0xC000) == 0xC000 && (z.slot3 & 1);
+    if (z.model == 48) return (a & 0xC000) == 0x4000;
+    return z.cont_slot[a >> 14];
 }
 
 // The ULA's delay for a CPU T-state that wants a contended address now: 6, 5,
@@ -530,11 +600,12 @@ static inline bool contended(const ZX& z, uint16_t a) {
 static inline int frame_t(const ZX& z) { return z.line * z.t_line + z.cyc - INT_AT; }
 static inline int contend_delay_at(const ZX& z, int t) {
     static const int PATTERN[8] = {6, 5, 4, 3, 2, 1, 0, 0};
+    static const int PATTERN_ASIC[8] = {1, 0, 7, 6, 5, 4, 3, 2};   // the +2A's (Fuse: 76543210, offset 4)
     int rel = t - z.cont_start;
     if (rel < 0) return 0;
     int col = rel % z.t_line;
     if (rel / z.t_line >= 192 || col >= 128) return 0;
-    return PATTERN[col & 7];
+    return (z.model == 3 ? PATTERN_ASIC : PATTERN)[col & 7];
 }
 static inline int contend_delay(const ZX& z) { return contend_delay_at(z, frame_t(z)); }
 
@@ -548,7 +619,7 @@ static uint8_t floating_byte(ZX& z, int t) {
     if (u < 0) return 0xFF;
     const int line = u / z.t_line, col = u % z.t_line;
     if (line >= 192 || col >= 128) return 0xFF;
-    const uint8_t* scr = (z.model == 128 && z.screen7) ? bank_ptr(z, 7) : z.mem + 0x4000;
+    const uint8_t* scr = z.scr;
     int x = (col >> 3) * 2;
     switch (col & 7) {
     case 4: x++; [[fallthrough]];
@@ -563,7 +634,7 @@ static uint8_t floating_byte(ZX& z, int t) {
 // after it are counted on, held as contention would hold them (with A0 set, a port
 // whose high byte is contended is checked on every T-state: C:1 x4).
 static uint8_t floating_bus(ZX& z, uint16_t addr) {
-    if (!z.floating) return 0xFF;
+    if (!z.floating || z.model == 3) return 0xFF;    // the +2A's own (the gate array's last transfer) isn't modelled
     const bool hc = z.contention && contended(z, addr);
     int t = frame_t(z) + 1;
     if (hc) t += contend_delay_at(z, t);
@@ -582,7 +653,9 @@ static uint8_t floating_bus(ZX& z, uint16_t addr) {
 static inline bool contend_check(ZX& z, uint64_t p) {
     const uint16_t a = Z80_GET_ADDR(p);
     bool check;
-    if ((p & Z80_IORQ) && !(p & Z80_M1)) {
+    if (z.model == 3) {                     // the +2A: memory cycles only, never internal T-states or I/O
+        check = (p & Z80_MREQ) && (p & (Z80_RD | Z80_WR)) && !(p & Z80_RFSH) && contended(z, a);
+    } else if ((p & Z80_IORQ) && !(p & Z80_M1)) {
         z.io_phase = z.prev_io ? z.io_phase + 1 : 1;
         bool hc = contended(z, a);
         if (!(a & 1)) check = z.io_phase == 2 || (hc && z.io_phase == 1);    // C:1, C:3 or N:1, C:3
@@ -628,7 +701,7 @@ static inline void tick(ZX& z) {
             z.pins = p;
             if (p & Z80_M1) {
                 bool trapped = false;
-                if (z.execmap_on && (z.execmap_bank < 0 || z.slot3 == z.execmap_bank)) z.execmap[a]++;
+                if (z.execmap_on && (z.execmap_bank < 0 || z.slot[3] == z.execmap_bank)) z.execmap[a]++;
                 for (auto& br : z.breaks) {
                     if (a >= br.first && a <= br.second) {
                         z.hit = true;
@@ -636,7 +709,7 @@ static inline void tick(ZX& z) {
                     }
                 }
                 // ROM traps: only when the 48K BASIC ROM is paged in (and not divMMC's memory)
-                if (a < 0x4000 && !z.div_mapped && (z.model == 48 || z.rom_sel == 1)) {
+                if (a < 0x4000 && !z.div_mapped && z.slot[0] == z.basic_slot) {
                     switch (a) {
                         case ROM_LD_BYTES_IN:
                             if (z.tape_traps && trap_ld_bytes(z)) {
@@ -735,17 +808,16 @@ static void power_on(ZX& z) {
     z.flash_count = FLASH_FRAMES;
     z.flash_inv = false;
     memset(z.fb, 7, sizeof z.fb);
-    if (z.model == 128) {
-        // back to ROM 0, bank 0, normal screen, unlocked
+    if (z.model != 48) {
+        // back to ROM 0, bank 0, normal screen, unlocked (and 1FFD 0 on a +2A)
         z.locked = false;
-        page_slot3(z, 0);
-        page_rom(z, 0);
-        memcpy(z.mem, z.rom[0], 0x4000);
-        z.rom_sel = 0;
-        z.screen7 = false;
         z.last_7ffd = 0;
+        z.last_1ffd = 0;
+        apply_paging(z);
+        if (!z.div_mapped) memcpy(z.mem, z.rom[0], 0x4000);
         ay_setup(z);
     }
+    update_screen(z);
 }
 
 extern "C" {
@@ -754,6 +826,7 @@ ZX* zx_new(void) {
     ZX* z = new ZX();
     memset(z->mem, 0, sizeof z->mem);
     memset(z->bank, 0, sizeof z->bank);
+    update_screen(*z);
     power_on(*z);
     return z;
 }
@@ -781,25 +854,63 @@ void zx_make_128(ZX* z, const uint8_t* rom0, const uint8_t* rom1) {
     memcpy(z->rom[1], rom1, 0x4000);
     memset(z->mem + 0x4000, 0, 0xC000);
     memset(z->bank, 0, sizeof z->bank);
-    z->slot3 = 0;
+    const int start[4] = {-1, 5, 2, 0};
+    memcpy(z->slot, start, sizeof start);
+    z->basic_slot = -2;
+    z->rom_sel = 0;
+    power_on(*z);
+}
+
+// Become a +2A (black: Amstrad's gate array, no disk drive) with its four ROMs
+// (0 the editor, 1 syntax, 2 +3DOS, 3 48 BASIC: the +3's, or Garry Lancaster's
+// +3e), and power on.  Its frame is the 128's but with a 32-T interrupt; its
+// contention is its own (docs/plus2a.md).
+void zx_make_plus2a(ZX* z, const uint8_t* r0, const uint8_t* r1, const uint8_t* r2, const uint8_t* r3) {
+    z->model = 3;
+    z->t_line = 228;
+    z->lines = 311;
+    z->screen_line0 = 63;
+    z->int_len = 32;
+    z->cont_start = 14361;
+    z->clock = 3546900;
+    const uint8_t* r[4] = {r0, r1, r2, r3};
+    for (int k = 0; k < 4; k++) memcpy(z->rom[k], r[k], 0x4000);
+    memset(z->mem + 0x4000, 0, 0xC000);
+    memset(z->bank, 0, sizeof z->bank);
+    const int start[4] = {-1, 5, 2, 0};
+    memcpy(z->slot, start, sizeof start);
+    z->basic_slot = -4;
     z->rom_sel = 0;
     power_on(*z);
 }
 
 int zx_model(ZX* z) { return z->model; }
 int zx_clock(ZX* z) { return z->clock; }
-int zx_paging(ZX* z) { return z->last_7ffd | (z->slot3 & 7) | (z->rom_sel << 4) | (z->screen7 << 3) | (z->locked << 5); }
+int zx_paging(ZX* z) {
+    if (z->model == 3) return z->last_7ffd;
+    return z->last_7ffd | (z->slot[3] & 7) | (z->rom_sel << 4) | (z->screen7 << 3) | (z->locked << 5);
+}
+int zx_paging2(ZX* z) { return z->last_1ffd; }   // the +2A's 1FFD (0 on the others)
 
 // Power-cycle: clears RAM (like a real cold start; the ROM tests it anyway)
 void zx_reset(ZX* z) {
+    power_on(*z);                            // first: the normal map (a +2A may be in a special mode)
     memset(z->mem + 0x4000, 0, 0xC000);
     memset(z->bank, 0, sizeof z->bank);
     for (auto& b : z->div_ram) b.fill(0);
-    power_on(*z);
+}
+
+// A bank's 16K, written wherever it lives: every slot that shows it, and the store.
+static void put_bank(ZX& z, int b, const uint8_t* d) {
+    memcpy(z.bank[b], d, 0x4000);
+    for (int s = 0; s < 4; s++)
+        if (z.slot[s] == b && slot_live(z, s)) memcpy(z.mem + s * 0x4000, d, 0x4000);
 }
 
 // Load a SNA from bytes: 48K (49179 bytes) or 128K (131103 / 147487 bytes).
-// A 48K SNA on a 128 locks it into 48K mode (ROM 1, bank 0, paging off).
+// A 48K SNA on a 128 locks it into 48K mode (ROM 1, bank 0, paging off); on a
+// +2A the same with ROM 3, its 48 BASIC.  A 128K SNA on a +2A: its ROM bit
+// picks the +2A's 48 BASIC (ROM 3) or its editor (ROM 0); 1FFD otherwise 0.
 int zx_load_sna(ZX* z, const uint8_t* d, int len) {
     if (len < 27 + 49152) return -1;
     auto w = [d](int o) -> uint16_t { return d[o] | (d[o + 1] << 8); };
@@ -816,34 +927,30 @@ int zx_load_sna(ZX* z, const uint8_t* d, int len) {
     c.im = d[25] & 3;
     z->border = d[26] & 7;
     bool is128 = len >= 49179 + 4 + 5 * 16384;
-    if (z->model == 128 && is128) {
+    if (z->model != 48 && is128) {
         uint8_t cfg = d[49179 + 2];
         int paged = cfg & 7;
-        // 48K part: bank 5, bank 2, then the paged bank
-        memcpy(z->mem + 0x4000, d + 27, 0x4000);
-        memcpy(z->mem + 0x8000, d + 27 + 0x4000, 0x4000);
+        // the paging first (with the banks' contents wherever it puts them), then each bank's 16K into its place
         z->locked = false;
-        z->slot3 = 0;            // (content of bank 0 comes below if not paged)
-        memcpy(z->mem + 0xC000, d + 27 + 0x8000, 0x4000);
-        z->slot3 = paged;
-        if (paged == 5) memcpy(z->mem + 0x4000, d + 27 + 0x8000, 0x4000);
-        if (paged == 2) memcpy(z->mem + 0x8000, d + 27 + 0x8000, 0x4000);
+        z->last_7ffd = cfg;
+        z->last_1ffd = (z->model == 3 && (cfg & 0x10)) ? 0x04 : 0x00;
+        apply_paging(*z);
+        // 48K part: bank 5, bank 2, then the paged bank; then the rest in order
+        put_bank(*z, 5, d + 27);
+        put_bank(*z, 2, d + 27 + 0x4000);
+        put_bank(*z, paged, d + 27 + 0x8000);
         int off = 49179 + 4;
         for (int b = 0; b < 8; b++) {
             if (b == 5 || b == 2 || b == paged) continue;
             if (off + 0x4000 > len) return -2;
-            memcpy(z->bank[b], d + off, 0x4000);
+            put_bank(*z, b, d + off);
             off += 0x4000;
         }
-        memcpy(z->mem, z->rom[(cfg >> 4) & 1], 0x4000);
-        z->rom_sel = (cfg >> 4) & 1;
-        z->screen7 = cfg & 8;
-        z->locked = cfg & 0x20;
-        z->last_7ffd = cfg;
         c.iff1 = c.iff2;
         z->pins = z80_prefetch(&c, w(49179));
     } else {
-        if (z->model == 128) write_7ffd(*z, 0x30);  // ROM 1, bank 0, locked
+        if (z->model == 3) write_1ffd(*z, 0x04);    // the +2A's 48 BASIC is ROM 3
+        if (z->model != 48) write_7ffd(*z, 0x30);  // ROM 1, bank 0, locked
         memcpy(z->mem + 0x4000, d + 27, 49152);
         z->pins = z80_prefetch(&c, ROM_RETN);  // RETN pops PC off the stack
     }
@@ -856,8 +963,9 @@ int zx_load_sna(ZX* z, const uint8_t* d, int len) {
 // First runs to an instruction boundary.  On a 48K the PC goes on the stack
 // *in the file only*; the live machine is left untouched.
 int zx_save_sna(ZX* z, uint8_t* out, int cap) {
-    bool is128 = z->model == 128;
-    int paged = z->slot3;
+    bool is128 = z->model != 48;
+    if (z->model == 3 && (z->last_1ffd & 1)) return -2;   // a +2A in a special mode: SNA can't say so
+    int paged = z->last_7ffd & 7;
     int need = 49179 + (is128 ? 4 + ((paged == 5 || paged == 2) ? 6 : 5) * 0x4000 : 0);
     if (cap < need) return -1;
     int guard = 0;
@@ -875,14 +983,22 @@ int zx_save_sna(ZX* z, uint8_t* out, int cap) {
     w(23, sp);
     out[25] = c.im;
     out[26] = z->border;
-    memcpy(out + 27, z->mem + 0x4000, 49152);
+    if (is128) {                                        // banks 5, 2 and the paged one, wherever they live
+        memcpy(out + 27, bank_ptr(*z, 5), 0x4000);
+        memcpy(out + 27 + 0x4000, bank_ptr(*z, 2), 0x4000);
+        memcpy(out + 27 + 0x8000, bank_ptr(*z, paged), 0x4000);
+    } else {
+        memcpy(out + 27, z->mem + 0x4000, 49152);
+    }
     if (!is128) {
         if (sp >= 0x4000) out[27 + sp - 0x4000] = pc & 0xFF;
         if ((uint16_t)(sp + 1) >= 0x4000) out[27 + (uint16_t)(sp + 1) - 0x4000] = pc >> 8;
         return 49179;
     }
     w(49179, pc);
-    out[49181] = (paged & 7) | (z->screen7 ? 8 : 0) | (z->rom_sel ? 0x10 : 0) | (z->locked ? 0x20 : 0);
+    // the ROM bit: on a +2A, set for its 48 BASIC (ROM 3), so the SNA loads as 48 BASIC on a 128 too
+    const bool rom1 = z->model == 3 ? z->rom_sel == 3 : z->rom_sel != 0;
+    out[49181] = (paged & 7) | (z->screen7 ? 8 : 0) | (rom1 ? 0x10 : 0) | (z->locked ? 0x20 : 0);
     out[49182] = 0;
     int off = 49183;
     for (int b = 0; b < 8; b++) {

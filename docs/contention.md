@@ -22,7 +22,7 @@ This is a first cut: principled, documented and tested, but whole T-states only 
 
 **When it holds, and for how long.** A check at T-state t waits **6, 5, 4, 3, 2, 1, 0, 0** T-states by t's position in each group of 8. That applies only in the first 128 T-states of each of the 192 screen lines, counted from **14,335** T-states after INT goes up on a 48K (224-T lines) and **14,361** on a 128 (228-T lines). Anywhere else it doesn't wait.
 
-**What's contended.** 4000h-7FFFh on both machines (on the 128 that's always bank 5). On the 128 also C000h-FFFFh while an **odd bank** (1, 3, 5 or 7) is paged there, which includes the shadow screen, bank 7. This is the original Spectrum 128 (the "toastrack", as omse-ai's 128 is); the +2A and +3 contend banks 4-7 and behave differently, and aren't modelled.
+**What's contended.** 4000h-7FFFh on both machines (on the 128 that's always bank 5). On the 128 also C000h-FFFFh while an **odd bank** (1, 3, 5 or 7) is paged there, which includes the shadow screen, bank 7. This is the original Spectrum 128 (the "toastrack", as omse-ai's 128 is). The +2A contends banks 4-7, on memory cycles only, with its own pattern: docs/plus2a.md.
 
 **How it's applied.** omse-ai's Z80 core runs one T-state per call, so the ULA holding the clock is exactly that: for the delay, the beam, the AY and the clock run on and the CPU doesn't. The hold comes straight after the CPU shows the T-state on its pins, before the access is served, so the access lands where it would on the real machine.
 
@@ -89,6 +89,6 @@ Two of the thirteen got past the first version of the tests. "193 lines" got thr
 ## What's finessed
 
 - **Whole T-states.** The ULA really decides on clock edges, half a T-state apart, and the documented tables are in whole T-states. omse-ai decides once per T-state, at the start of it, and the documented start (14,335) carries the absolute offset. That's enough for timing. It isn't enough for effects that depend on which edge the ULA samples on.
-- **The floating bus is the documented pattern, in whole T-states.** The byte read is the one on the bus in the T-state Fuse samples. Where a real ULA's bus differs from the pattern, or a program depends on which half of a T-state the byte is latched in, omse-ai follows the pattern. The +2A/+3's own floating bus isn't modelled, because those machines aren't.
+- **The floating bus is the documented pattern, in whole T-states.** The byte read is the one on the bus in the T-state Fuse samples. Where a real ULA's bus differs from the pattern, or a program depends on which half of a T-state the byte is latched in, omse-ai follows the pattern. The +2A's own floating bus isn't modelled (its unanswered ports read FFh): docs/plus2a.md says what it would be.
 - **The address on the bus during internal T-states is the core's.** chips' Z80 leaves the last address it drove, which is what the tables assume for nearly every instruction. Where a real Z80 puts a different address on the bus during an internal T-state, omse-ai contends by the wrong one.
 - **The beam itself** is drawn where omse-ai has always drawn it. On the 128, contention starts 3 T-states before the first pixel omse-ai draws, and on the 48K 1 before. Both starts are the documented ones.
