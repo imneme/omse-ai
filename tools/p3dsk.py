@@ -88,8 +88,9 @@ class Disk:
     """tracks[(cyl, side)] is a list of Sectors in the order they pass the head; a missing or empty list is an
     unformatted track."""
 
-    def __init__(self, cyls=40, sides=1):
+    def __init__(self, cyls=40, sides=1, reserved=P3_RESERVED):
         self.cyls, self.sides = cyls, sides
+        self.reserved = reserved                # tracks before the file system (+3 1, others 2)
         self.tracks = {}
         self.gap3 = {}
         self.filler = {}
@@ -136,7 +137,22 @@ class Disk:
                 data_at += length
             d.tracks[(c, s)] = secs
             pos += size
+        d.reserved = d.spec_reserved()
         return d
+
+    def spec_reserved(self):
+        """The reserved tracks a disk specification in track 0 sector 1 gives (the +3's 1 if there's none)."""
+        try:
+            b = self.find(0, 0, P3_FIRST).data
+        except KeyError:
+            return P3_RESERVED
+        if b[0] in (0, 1, 2, 3) and b[2] in (40, 80) and b[3] == P3_SECTORS and b[4] == P3_N and 1 <= b[5] <= 4:
+            return b[5]
+        return P3_RESERVED
+
+    @property
+    def blocks(self):
+        return (P3_TRACKS - self.reserved) * P3_SECTORS * 512 // P3_BLOCK
 
     def to_edsk(self):
         head = bytearray(256)
@@ -170,19 +186,24 @@ class Disk:
     # -- the +3's file system ------------------------------------------------
 
     @classmethod
-    def plus3(cls, spec=False):
+    def plus3(cls, spec=False, reserved=P3_RESERVED):
         """A disk formatted as the +3's FORMAT formats one: 40 tracks of sectors 1-9, 512 bytes of E5 each, gap
         82. With spec, the disk specification in track 0 sector 1 too, as a PCW's disk (or a bootable one)
         has it; the +3 itself leaves E5 there."""
-        d = cls(P3_TRACKS, 1)
+        d = cls(P3_TRACKS, 1, reserved)
         for c in range(P3_TRACKS):
             d.tracks[(c, 0)] = [Sector(c, 0, P3_FIRST + j, P3_N, bytes([FILLER]) * 512) for j in range(P3_SECTORS)]
             d.gap3[(c, 0)], d.filler[(c, 0)] = P3_GAP_FMT, FILLER
         if spec:
             boot = d.find(0, 0, P3_FIRST)
-            boot.data[0:len(P3_SPEC)] = P3_SPEC
+            boot.data[0:len(P3_SPEC)] = d.spec()
             boot.data[len(P3_SPEC):16] = bytes(16 - len(P3_SPEC))
         return d
+
+    def spec(self):
+        s = bytearray(P3_SPEC)
+        s[5] = self.reserved
+        return bytes(s)
 
     def set_boot(self, code):
         """Make track 0 sector 1 a bootstrap: the disk specification, then `code`, which the Loader runs at
@@ -191,14 +212,14 @@ class Disk:
         if len(code) > 512 - 16:
             raise ValueError(f'a bootstrap has {512 - 16} bytes after the disk specification, not {len(code)}')
         boot = self.find(0, 0, P3_FIRST)
-        sector = bytearray(P3_SPEC.ljust(16, b'\0') + code)
+        sector = bytearray(self.spec().ljust(16, b'\0') + code)
         sector += bytes(512 - len(sector))
         sector[15] = (3 - sum(sector[:15]) - sum(sector[16:])) & 0xFF
         boot.data[:512] = sector
 
     def _lsec(self, k):
         """Logical sector k (from the end of the reserved tracks) as a Sector."""
-        c = P3_RESERVED + k // P3_SECTORS
+        c = self.reserved + k // P3_SECTORS
         return self.find(c, 0, P3_FIRST + k % P3_SECTORS)
 
     def read_block(self, b):
@@ -278,7 +299,7 @@ class Disk:
         if name in self.files():
             raise ValueError(f'{name} is already there')
         used = {b for e in ents if e[0] != FILLER for b in e[16:32] if b}
-        free = [b for b in range(P3_DIR_BLOCKS, P3_BLOCKS) if b not in used]
+        free = [b for b in range(P3_DIR_BLOCKS, self.blocks) if b not in used]
         nblocks = -(-len(data) // P3_BLOCK)
         if nblocks > len(free):
             raise ValueError(f'{name}: {nblocks}K, {len(free)}K free')
@@ -303,7 +324,7 @@ class Disk:
 
     def free_k(self):
         used = {b for e in self.directory() if e[0] != FILLER for b in e[16:32] if b}
-        return (P3_BLOCKS - P3_DIR_BLOCKS - len(used)) * P3_BLOCK // 1024
+        return (self.blocks - P3_DIR_BLOCKS - len(used)) * P3_BLOCK // 1024
 
 
 def main(argv=None):

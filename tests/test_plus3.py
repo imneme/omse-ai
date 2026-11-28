@@ -553,6 +553,25 @@ class Timing(Talk, unittest.TestCase):
     T_BYTE = 3546900 * 32e-6               # 113.5 T-states
     T_TURN = 3546900 // 5                  # 200 ms
 
+    def test_a_pending_ready_change_doesnt_end_a_seek_early(self):
+        """Found by a CP/M BIOS that turns the motor off when idle: the READY change when it comes back on is
+        pending when the next seek starts. Sense Interrupt must report that, and the seek's end only once the
+        head has got there (MAME: the seek's end replaces what's pending, when it ends)."""
+        self.zx.insert_disk(test_disk().to_edsk())
+        self.cmd(SPECIFY, 0xAF, 0x03)                  # 12 ms a step
+        self.motor(True)                                # ready: C0h and C2h pending, not sensed
+        self.cmd(SEEK, 0, 10)
+        self.cmd(SENSE_INT)
+        self.assertEqual(self.result(), [0xC0, 0])      # the READY change, not "seek ended"
+        self.tick(0.050 * 3546900)
+        self.cmd(SENSE_INT)
+        self.assertEqual(self.result(), [0xC2, 0])
+        self.cmd(SENSE_INT)
+        self.assertEqual(self.result(), [0x80])         # still stepping
+        self.tick(0.080 * 3546900)
+        self.assertEqual(self.sense_all(), [(0x20, 10)])
+        self.assertEqual(self.zx.fdc_state()['cyl'][0], 10)
+
     def test_seek_takes_its_steps(self):
         self.ready_with(test_disk())
         self.cmd(SPECIFY, 0xAF, 0x03)           # SRT A: 6 ms at 8 MHz, 12 ms a step at the +3's 4 MHz

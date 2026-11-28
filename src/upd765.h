@@ -289,6 +289,8 @@ private:
     bool pending[4] = {}, busy[4] = {}, polled[4] = {};
     uint64_t seek_end[4] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
     int seek_steps[4] = {};          // signed: in (+) or out (-), applied to the head when the seek ends
+    uint8_t seek_st0[4] = {};        // its ST0, reported once it has ended (a READY change pending till then stays)
+    uint8_t seek_pcn[4] = {};        // and where the unit's PCN will be: it changes when the head arrives
     uint8_t spec[2] = {};
     uint64_t head_until = 0;         // the head stays loaded until then (HUT after the last read or write)
     LogEntry entry{};
@@ -361,7 +363,9 @@ private:
             if (seek_end[u] > t) continue;
             seek_end[u] = UINT64_MAX;
             if (Drive* d = unit_drive(u)) d->cyl = std::clamp(d->cyl + seek_steps[u], 0, d->max_cyl);
-            pending[u] = true;                          // st0p was set when it began
+            st0p[u] = seek_st0[u];                      // the seek's end replaces whatever was pending (MAME)
+            pcn[u] = seek_pcn[u];
+            pending[u] = true;
         }
         if (phase == EXEC) exec_update();
         poll(t);
@@ -517,12 +521,12 @@ private:
         int steps;
         if (recal) {
             steps = -std::min(d->cyl, 77);
-            pcn[u] = 0;
-            st0p[u] = uint8_t(u | 0x20 | (d->cyl + steps == 0 ? 0 : 0x50));   // SE, or SE EC AT
+            seek_pcn[u] = 0;
+            seek_st0[u] = uint8_t(u | 0x20 | (d->cyl + steps == 0 ? 0 : 0x50));   // SE, or SE EC AT
         } else {
             steps = int(cmd[2]) - int(pcn[u]);
-            pcn[u] = cmd[2];
-            st0p[u] = uint8_t(u | 0x20);
+            seek_pcn[u] = cmd[2];
+            seek_st0[u] = uint8_t(u | 0x20);
         }
         seek_steps[u] = steps;
         const uint64_t step = ms(2 * (16 - (spec[0] >> 4)));
