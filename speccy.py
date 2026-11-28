@@ -32,11 +32,12 @@ LIB_SOURCES = sorted(p for p in (HERE / 'src').iterdir() if p.suffix in ('.cpp',
 # The ROMs: a folder holding 48.rom, 128-0.rom and 128-1.rom (the names OMSE
 # and most emulators use), and for the +2A plus2a-0.rom .. plus2a-3.rom (its v4.1
 # ROM in four 16K parts) or, failing those, plus3-0.rom .. plus3-3.rom (the +3's
-# v4.0, which runs on a +2A too; Fuse's names).  $OMSE_AI_ROMS, or roms/ here.
+# v4.0, which runs on a +2A too; Fuse's names).  The +3 looks for those first and
+# the +2A's second.  $OMSE_AI_ROMS, or roms/ here.
 ROM_NAMES = {'48': '48.rom', '128-0': '128-0.rom', '128-1': '128-1.rom'}
 ROM_NAMES.update({f'plus2a-{k}': f'plus2a-{k}.rom' for k in range(4)})
 ROM_NAMES.update({f'plus3-{k}': f'plus3-{k}.rom' for k in range(4)})
-MODELS = (48, 128, '+2a')
+MODELS = (48, 128, '+2a', '+3')
 ROM_SIZE = 16384
 
 
@@ -83,6 +84,17 @@ def plus2a_roms(paths=None):
     if len(paths) != 4:
         raise ValueError(f'a +2A has four ROMs, not {len(paths)}')
     return [rom_bytes(f'plus2a-{k}', p) for k, p in enumerate(paths)]
+
+
+def plus3_roms(paths=None):
+    """The +3's four ROMs: plus3-0.rom .. plus3-3.rom (its own v4.0) from roms_dir(), or failing those the
+    +2A's plus2a-*.rom (the same ROM, v4.1, which drives the disk too); or `paths`, as plus2a_roms takes them."""
+    if paths is not None:
+        return plus2a_roms(paths)
+    try:
+        return [rom_bytes(f'plus3-{k}') for k in range(4)]
+    except ROMError:
+        return [rom_bytes(f'plus2a-{k}') for k in range(4)]
 
 
 def rom_bytes(which='48', path=None):
@@ -195,6 +207,14 @@ def _load_lib():
         'zx_sd_log_len': ([P], I), 'zx_sd_log_get': ([P, ctypes.POINTER(ctypes.c_uint64)], None),
         'zx_sd_log_clear': ([P], None),
         'zx_spi_gap': ([P, I], None), 'zx_spi_early': ([P], U64), 'zx_spi_early_at': ([P, I], I),
+        'zx_fdc_fit': ([P, I], I), 'zx_fdc_fitted': ([P], I), 'zx_fdc_timing': ([P, I], None), 'zx_fdc_drive': ([P, I, I, I, I], None),
+        'zx_disk_insert': ([P, I, ctypes.c_char_p, I, I], I), 'zx_disk_blank': ([P, I, I, I, I], I),
+        'zx_disk_eject': ([P, I], None), 'zx_disk_wp': ([P, I, I], None), 'zx_disk_loaded': ([P, I], I),
+        'zx_disk_save_len': ([P, I], I), 'zx_disk_save_get': ([P, U8P], None),
+        'zx_fdc_status': ([P], I), 'zx_fdc_read': ([P], I), 'zx_fdc_write': ([P, I], None),
+        'zx_fdc_state': ([P, ctypes.POINTER(ctypes.c_int)], None),
+        'zx_fdc_log_len': ([P], I), 'zx_fdc_log_get': ([P, U8P], None), 'zx_fdc_log_clear': ([P], None),
+        'zx_port_in': ([P, I], I), 'zx_port_out': ([P, I, I], None),
         'zx_floating_bus': ([P, I], None), 'zx_contention': ([P, I], None), 'zx_contention_on': ([P], I), 'zx_stalled': ([P], U64),
     }
     for name, (args, res) in sigs.items():
@@ -207,11 +227,12 @@ def _load_lib():
 
 class Speccy:
     """One Spectrum: a 48K, with model=128 a Spectrum 128 at its menu, or with
-    model='+2a' a black +2A (no disk drive) at its menu.  Boots the ROM unless
+    model='+2a' a black +2A (no disk drive) at its menu, or with model='+3' a +3 (the
+    +2A with its floppy disk controller and 3" drive A:, docs/plus3.md).  Boots the ROM unless
     given a snapshot.  The ROMs come from roms_dir() ($OMSE_AI_ROMS or roms/);
     rom= overrides the 48K ROM's path, roms128=(rom0, rom1) the 128's, and
-    roms_plus2a the +2A's: four 16K paths, or one 64K image (Garry Lancaster's +3e
-    ROMs come both ways: docs/plus2a.md)."""
+    roms_plus2a the +2A's or +3's: four 16K paths, or one 64K image (Garry Lancaster's
+    +3e ROMs come both ways: docs/plus2a.md)."""
 
     def __init__(self, sna=None, rom=None, boot_frames=None, model=None, roms128=None, roms_plus2a=None):
         if model is None:             # a 48K, unless a 128K snapshot says otherwise
@@ -219,14 +240,14 @@ class Speccy:
         if isinstance(model, str):
             model = model.lower()
         if model not in MODELS:
-            raise ValueError(f"model is 48, 128 or '+2a', not {model!r}")
+            raise ValueError(f"model is 48, 128, '+2a' or '+3', not {model!r}")
         # read the ROMs first, so a missing one is reported before anything else happens
         if model == 128:
             r0, r1 = roms128 or (None, None)
             r0, r1 = rom_bytes('128-0', r0), rom_bytes('128-1', r1)
             self.rom = r1                 # the 48K BASIC ROM: token and key tables
-        elif model == '+2a':
-            p4 = plus2a_roms(roms_plus2a)
+        elif model in ('+2a', '+3'):
+            p4 = plus2a_roms(roms_plus2a) if model == '+2a' else plus3_roms(roms_plus2a)
             self.rom = p4[3]              # ROM 3 is its 48 BASIC
         else:
             self.rom = rom_bytes('48', rom)
@@ -234,8 +255,10 @@ class Speccy:
         self.z = self.lib.zx_new()
         if model == 128:
             self.lib.zx_make_128(self.z, r0, r1)
-        elif model == '+2a':
+        elif model in ('+2a', '+3'):
             self.lib.zx_make_plus2a(self.z, *p4)
+            if model == '+3':
+                self.lib.zx_fdc_fit(self.z, 1)
         else:
             self.lib.zx_load_rom(self.z, self.rom, len(self.rom))
         self.model = model
@@ -694,6 +717,100 @@ class Speccy:
             raise ValueError(f'{path}: an SD-card image is whole 512-byte sectors, 512K or more')
         if r == -3:
             raise ValueError(f'{path}: over 2 GB, too big for a {kind} card (an sdhc can be)')
+
+    # -- the floppy disk controller (a +3's, or a +2A's with fit_fdd) ---------------
+    _DRIVES = {'a': 0, 'b': 1, 0: 0, 1: 1}
+
+    def fit_fdd(self, drives=1):
+        """Fit the µPD765A floppy interface, as a +3 has it (and as the +2A add-on boards give one): drive A
+        the +3's 3" drive (one head, 40 tracks), with drives=2 an external B: too (two heads, 80 tracks)."""
+        if self.lib.zx_fdc_fit(self.z, drives) != 0:
+            raise ValueError("the floppy interface fits a +2A or +3 (model '+2a' or '+3')")
+
+    def fdc_timing(self, on=True):
+        """The controller in time, as the chip is (the default: the disk turns, reads wait for sectors, bytes
+        come a byte time apart and a slow CPU gets an overrun), or with on=False everything at once."""
+        self.lib.zx_fdc_timing(self.z, int(on))
+
+    def insert_disk(self, src=None, drive='a', write_protect=False, blank=(40, 1)):
+        """A disk into drive A or B: a DSK or EDSK image (a path, or its bytes), or with src None a blank,
+        unformatted disk of blank=(tracks, sides).  Writes stay in memory: disk_bytes() or save_disk()
+        has them."""
+        k = self._DRIVES[drive.lower() if isinstance(drive, str) else drive]
+        if src is None:
+            r = self.lib.zx_disk_blank(self.z, k, blank[0], blank[1], int(write_protect))
+        else:
+            data = bytes(src) if isinstance(src, (bytes, bytearray)) else Path(src).expanduser().read_bytes()
+            r = self.lib.zx_disk_insert(self.z, k, data, len(data), int(write_protect))
+            if r == -1:
+                raise ValueError(f'not a DSK or EDSK image ({len(data)} bytes)')
+        if r == -2:
+            raise ValueError(f'there is no drive {drive} (fit_fdd(drives=2) adds B:)')
+
+    def eject_disk(self, drive='a'):
+        self.lib.zx_disk_eject(self.z, self._DRIVES[drive.lower() if isinstance(drive, str) else drive])
+
+    def write_protect_disk(self, on=True, drive='a'):
+        self.lib.zx_disk_wp(self.z, self._DRIVES[drive.lower() if isinstance(drive, str) else drive], int(on))
+
+    def disk_bytes(self, drive='a'):
+        """The disk in the drive as it is now, as an EDSK image (None if the drive is empty)."""
+        n = self.lib.zx_disk_save_len(self.z, self._DRIVES[drive.lower() if isinstance(drive, str) else drive])
+        if n == 0:
+            return None
+        buf = (ctypes.c_uint8 * n)()
+        self.lib.zx_disk_save_get(self.z, buf)
+        return bytes(buf)
+
+    def save_disk(self, path, drive='a'):
+        data = self.disk_bytes(drive)
+        if data is None:
+            raise ValueError(f'no disk in drive {drive}')
+        Path(path).expanduser().write_bytes(data)
+        return path
+
+    def fdc_status(self):
+        """The controller's main status register, as IN from 2FFD now would read it."""
+        return self.lib.zx_fdc_status(self.z)
+
+    def fdc_in(self):
+        """The data register, as IN from 3FFD now would read it."""
+        return self.lib.zx_fdc_read(self.z)
+
+    def fdc_out(self, v):
+        """The data register, as OUT to 3FFD now would write it."""
+        self.lib.zx_fdc_write(self.z, v)
+
+    def fdc_state(self):
+        out = (ctypes.c_int * 13)()
+        self.lib.zx_fdc_state(self.z, out)
+        return {'phase': ('idle', 'command', 'execution', 'result')[out[0]], 'pcn': list(out[1:5]),
+                'cyl': list(out[5:7]), 'motor': bool(out[7]), 'ready': [bool(x) for x in out[9:11]],
+                'loaded': [bool(x) for x in out[11:13]]}
+
+    def fdc_log(self, clear=False):
+        """Every command the controller has run: (T-state it began, command bytes, result bytes, bytes moved
+        in the execution phase, T-state it ended)."""
+        n = self.lib.zx_fdc_log_len(self.z)
+        buf = (ctypes.c_uint8 * (40 * n))()
+        if n:
+            self.lib.zx_fdc_log_get(self.z, buf)
+        out = []
+        for k in range(n):
+            e = bytes(buf[40 * k:40 * (k + 1)])
+            out.append((int.from_bytes(e[0:8], 'little'), e[9:9 + e[8]], e[19:19 + e[18]],
+                        int.from_bytes(e[26:30], 'little'), int.from_bytes(e[32:40], 'little')))
+        if clear:
+            self.lib.zx_fdc_log_clear(self.z)
+        return out
+
+    def port_in(self, port):
+        """IN from a port, now, as the CPU would do it (side effects and all)."""
+        return self.lib.zx_port_in(self.z, port)
+
+    def port_out(self, port, v):
+        """OUT to a port, now, as the CPU would do it."""
+        self.lib.zx_port_out(self.z, port, v)
 
     def sd_eject(self):
         self.lib.zx_sd_eject(self.z)

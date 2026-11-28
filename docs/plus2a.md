@@ -34,7 +34,8 @@ was watched failing against a fault put in on purpose.
   Fuse models that and calls its own model provisional. Breakspace tells a +2A from a 128 by it.
 
 There's no disk drive and no FDC: the +2A's ROM finds none and says "Drive M: available" (its RAM disk).
-A +3 would need its µPD765 and drives.
+`fit_fdd()` gives it the +3's controller and drive, as the boards that add one do, and then its own ROM
+calls it a +3; `Speccy(model='+3')` is that machine. docs/plus3.md has the controller.
 
 ## Snapshots
 

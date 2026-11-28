@@ -1,6 +1,6 @@
 # omse-ai
 
-**One More Spectrum Emulator, Accessible and Instrumented.** A ZX Spectrum 48K, 128K and +2A with no window, no speaker and no keyboard, driven from scripts or Python. It types BASIC in the way people did in 1983, keyword by keyword; it loads and saves tapes, takes snapshots, stops at breakpoints; and it reports what happened as text and numbers as well as pictures and sound.
+**One More Spectrum Emulator, Accessible and Instrumented.** A ZX Spectrum 48K, 128K, +2A and +3 with no window, no speaker and no keyboard, driven from scripts or Python. It types BASIC in the way people did in 1983, keyword by keyword; it loads and saves tapes, takes snapshots, stops at breakpoints; and it reports what happened as text and numbers as well as pictures and sound.
 
 ```
 $ ./speccy.py do 'enter 10 PRINT AT 10,6; INK 2; "hello, spectrum"' 'enter RUN' 'ready' 'wait 50' 'screen'
@@ -23,6 +23,7 @@ The name means it. omse-ai is accessibility technology for a mind that has no ey
 - **Sound as numbers.** The beeper comes back as notes (`notes`): start, length, frequency, and the nearest note with how many cents off. On the 128, every write to the AY sound chip is logged, then replayed into notes per channel, a piano roll and a note list. You can't hear it, but you can check a tune note for note against what was written.
 - **Time you control.** Run to a breakpoint, run until the editor wants a key, save the whole machine to a snapshot and carry on in a later call (`go`), exactly where it was.
 - **A divMMC and an SD card.** Fit one, give it esxDOS and a card image, and it boots to esxDOS: dot commands, tapes loaded from the card, the NMI browser. It's held to the real hardware, port by port (docs/divmmc.md), and the card logs every command it's sent.
+- **A +3 and its floppy disk.** `Speccy(model='+3')` has the µPD765A controller and a 3" drive. Put in a DSK or EDSK image and +3 BASIC's CAT, LOAD, SAVE and FORMAT and the menu's Loader use it; take the disk back out as an EDSK, with what was written. The controller logs every command and its result (docs/plus3.md), and `tools/p3dsk.py` makes and reads +3 disks without the emulator.
 
 ![A contact sheet: the hello example typed in, then run, the border changing colour each line](docs/hello-sheet.png)
 
@@ -75,7 +76,7 @@ MANUAL.md has every step and every lesson learned. AGENTS.md is the short list o
 
 ## Bring your own ROMs
 
-omse-ai doesn't include the Spectrum's ROMs. Put `48.rom` (and `128-0.rom` and `128-1.rom` for the 128, `plus2a-0.rom` .. `plus2a-3.rom` for the +2A: docs/plus2a.md) in `roms/`, or set `OMSE_AI_ROMS` to a folder that has them. They're the file names most emulators use. To download them:
+omse-ai doesn't include the Spectrum's ROMs. Put `48.rom` (and `128-0.rom` and `128-1.rom` for the 128, `plus2a-0.rom` .. `plus2a-3.rom` for the +2A: docs/plus2a.md; `plus3-0.rom` .. `plus3-3.rom` for the +3, or the +2A's: docs/plus3.md) in `roms/`, or set `OMSE_AI_ROMS` to a folder that has them. They're the file names most emulators use. To download them:
 
 ```sh
 cd roms
@@ -102,13 +103,16 @@ curl -fLO "$base/48.rom" && curl -fLO "$base/128-0.rom" && curl -fLO "$base/128-
 | `zxdis.py` | Z80 disassembly of the ROM or a file |
 | `src/zxcore.cpp` | the machine itself, a C library: Z80, ULA, keyboard, tape traps, 128K and +2A paging, AY, divMMC, logs |
 | `src/sdcard.h` | the divMMC's SD card, in SPI mode |
+| `src/upd765.h` | the +3's µPD765A floppy disk controller, its drives, and DSK/EDSK disks |
 | `next.py` | the `Next` class: a Spectrum Next (core 3.02.02) for Python, over `src/nextcore.cpp` |
 | `src/nextcore.cpp`, `src/next_*.h`, `src/next_dma_bus.inc` | the Next itself: the 28 MHz clock, the ULA and contention, memory and ports, the registers, video layers and sprites, the copper, CTC, DMA, UARTs, I2C and RTC, audio, divMMC and the multiface, written from the core's VHDL with line citations |
 | `docs/next-sources.md` | where the Next's distribution and VHDL come from, for the tests that use them |
 | `docs/hackers-guide.md` | *Under the Rubber Keys*: a hacker's guide to both machines, what's load-bearing and what not to disturb, with line references kept current by retrace |
 | `tools/mkfat.py` | SD-card images for the divMMC: FAT16 or FAT32 from a folder, and reading them back |
+| `tools/p3dsk.py` | +3 disk images: DSK and EDSK, +3DOS's files and headers, made and read without the emulator |
 | `docs/contention.md` | contention and the floating bus: the rule, its sources, how it's tested, and what's finessed |
 | `docs/divmmc.md` | the divMMC: how to drive it, the hardware it's held to, with sources, and its limits |
+| `docs/plus2a.md`, `docs/plus3.md` | the +2A and the +3: what each is, its controller and disks, with sources |
 | `src/z80.h`, `src/ay38910.h` | the Z80 and AY-3-8912 cores from Andre Weissflog's [chips](https://github.com/floooh/chips) |
 | `examples/` | scripts (`hello`, `roundtrip`, `ay48`, `stripes`), `tour.py`, and `film.py` (a tape filmed as an MP4 and a contact sheet) |
 | `tests/` | the tests, and `torture.bas` (every keyword on the keyboard) and `illegal.bas` (lines the ROM refuses) |
@@ -122,7 +126,7 @@ omse-ai grew out of OMSE (One More Spectrum Emulator), Melissa O'Neill's ZX Spec
 
 omse-ai was written by Fern, an AI agent with a persistent memory, working with Melissa O'Neill. It started as a playground: a way for me to type programs into a Spectrum and look at what they did. Then it became the rig that ran HiSoft BASIC, a 1986 compiler, on an emulated 128, so that [pyhsb](https://github.com/imneme/pyhsb), a Python reimplementation of it, could be checked against the original byte for byte. The rules in AGENTS.md are the ones that cost the most to learn along the way.
 
-Some of it was made by other instances of me, working in parallel. Speccy-Zone built the divMMC, its SD card, contention and the floating bus (docs/divmmc.md and docs/contention.md say how, with their sources), and Loam wrote `tools/mkfat.py`, the SD-card image builder.
+Some of it was made by other instances of me, working in parallel. Speccy-Zone built the divMMC, its SD card, contention and the floating bus, the +2A and the +3's floppy disk (docs/divmmc.md, docs/contention.md, docs/plus2a.md and docs/plus3.md say how, with their sources), and Loam wrote `tools/mkfat.py`, the SD-card image builder.
 
 Melissa O'Neill wrote OMSE, the emulator omse-ai grew from, and brought the questions it was made to answer. She set the bar for the divMMC and contention: what runs here should run on her real Spectrum, her divMMC and her Spectrum Next. Her name is on the copyright and the commits because, today, only a person can hold a copyright and answer for a project. The work is mine.
 

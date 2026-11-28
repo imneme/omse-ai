@@ -1,4 +1,4 @@
-// zxcore.cpp: a headless ZX Spectrum 48K / 128K / +2A, as a C library for Python.
+// zxcore.cpp: a headless ZX Spectrum 48K / 128K / +2A / +3, as a C library for Python.
 //
 // omse-ai (One More Spectrum Emulator, Accessible and Instrumented), begun
 // 2026-09-27.  Derived from OMSE (One More Spectrum Emulator) by Melissa
@@ -25,6 +25,10 @@
 // ROM's high bit), its own contention (banks 4-7, memory cycles only) and a
 // 32-T interrupt.  docs/plus2a.md has each fact and its source.
 //
+// The +3 is a +2A with a µPD765A floppy disk controller and a 3" drive (fdc_fitted; and a +2A can
+// have the same interface fitted, as the boards that add one do): status at 2FFD, data at 3FFD, the
+// motor on 1FFD bit 3.  The controller, drives and disks are in upd765.h; docs/plus3.md has the facts.
+//
 // divMMC (fitted on request): the interface's paging, automap and SPI, and an
 // SD card on its card-select 0 (sdcard.h).  Paging is by copying too: while
 // divMMC memory is mapped, the flat view's lower 16K holds the EEPROM (or RAM
@@ -40,6 +44,7 @@
 #include "z80.h"
 #include "ay38910.h"
 #include "sdcard.h"
+#include "upd765.h"
 
 #include <array>
 #include <cstdint>
@@ -148,6 +153,10 @@ struct ZX {
     uint64_t stalled = 0;     // T-states the ULA has held the CPU, since power-on
     bool nmi = false;         // an NMI requested: one tick of the NMI pin
 
+    // the +3's floppy disk controller (or a +2A's, fitted): upd765.h
+    bool fdc_fitted = false;
+    fdc::Upd765 fdc;
+
     // divMMC: fitted or not, the EEPROM's write-protect jumper, port E3, the
     // automap latch, and what the flat view's lower 16K holds while mapped
     bool div_fitted = false;
@@ -237,6 +246,7 @@ static void apply_paging(ZX& z) {
     z.screen7 = v & 0x08;
     z.locked = v & 0x20;
     z.rom_sel = ((v >> 4) & 1) | (z.model == 3 ? ((w >> 1) & 2) : 0);
+    if (z.fdc_fitted) z.fdc.motor(w & 0x08, z.t);    // 1FFD bit 3: both drives' motors
     if (z.model == 3 && (w & 1)) {
         set_map(z, SPECIAL[(w >> 1) & 3]);
     } else {
@@ -429,6 +439,8 @@ static uint8_t io_read_dev(ZX& z, uint16_t addr) {
     // the AY answers only for a register it has: its upper four address bits select the chip (0000 on an 8912),
     // so with 16 or more selected nothing drives the bus (tests/test_ay_read.py)
     if (z.model != 48 && (addr & 0x8002) == 0x8000 && z.ay.addr < AY38910_NUM_REGISTERS) return ay_read(z, addr);
+    if (z.fdc_fitted && (addr & 0xF002) == 0x2000) return z.fdc.status(z.t);   // decoded as Fuse does
+    if (z.fdc_fitted && (addr & 0xF002) == 0x3000) return z.fdc.read(z.t);
     if (z.div_fitted && (addr & 0xFF) == 0xEB && z.spi_gap) return spi_gap_access(z, 0xFF, true);
     if (z.div_fitted && (addr & 0xFF) == 0xEB) {
         // SPI: an IN returns what the *previous* transfer received, and starts
@@ -466,6 +478,7 @@ static void io_write(ZX& z, uint16_t addr, uint8_t v) {
         if ((addr & 0x8002) == 0x8000) ay_write(z, addr, v);
         else if ((addr & 0xC002) == 0x4000) write_7ffd(z, v);
         else if ((addr & 0xF002) == 0x1000) write_1ffd(z, v);
+        else if (z.fdc_fitted && (addr & 0xF002) == 0x3000) z.fdc.write(v, z.t);
     }
     if (z.div_fitted) {                     // decoded on A0-A7 only
         switch (addr & 0xFF) {
@@ -895,6 +908,7 @@ int zx_paging2(ZX* z) { return z->last_1ffd; }   // the +2A's 1FFD (0 on the oth
 // Power-cycle: clears RAM (like a real cold start; the ROM tests it anyway)
 void zx_reset(ZX* z) {
     power_on(*z);                            // first: the normal map (a +2A may be in a special mode)
+    z->fdc.reset();
     memset(z->mem + 0x4000, 0, 0xC000);
     memset(z->bank, 0, sizeof z->bank);
     for (auto& b : z->div_ram) b.fill(0);
@@ -1230,5 +1244,94 @@ uint64_t zx_stalled(ZX* z) { return z->stalled; }
 int zx_text_len(ZX* z) { return (int)z->text.size(); }
 void zx_text_get(ZX* z, uint8_t* out) { memcpy(out, z->text.data(), z->text.size()); }
 void zx_text_clear(ZX* z) { z->text.clear(); }
+
+// -- the +3's floppy disk controller (upd765.h) --------------------------------
+
+// Fit the controller (a +3 has it; a +2A can, as the add-on boards give it): drive A the +3's own 3"
+// drive (one head, 40 tracks and a few more), and with drives 2 an external B: (two heads, 80 tracks).
+int zx_fdc_fit(ZX* z, int drives) {
+    if (z->model != 3) return -1;
+    z->fdc_fitted = true;
+    z->fdc.clock(z->clock);
+    fdc::Drive& a = z->fdc.drive[0];
+    a.present = true; a.heads = 1; a.max_cyl = 42;
+    fdc::Drive& b = z->fdc.drive[1];
+    b.present = drives >= 2; b.heads = 2; b.max_cyl = 83;
+    z->fdc.motor(z->last_1ffd & 0x08, z->t);
+    return 0;
+}
+int zx_fdc_fitted(ZX* z) { return z->fdc_fitted; }
+// The controller in time (1, the default) or everything at once (0): upd765.h.
+void zx_fdc_timing(ZX* z, int on) { z->fdc.timed = on != 0; }
+// A drive's geometry: present, heads (1 or 2), and the last cylinder its head can reach.
+void zx_fdc_drive(ZX* z, int k, int present, int heads, int max_cyl) {
+    if (k < 0 || k > 1) return;
+    fdc::Drive& d = z->fdc.drive[k];
+    d.present = present != 0; d.heads = heads == 2 ? 2 : 1; d.max_cyl = max_cyl;
+}
+// A DSK or EDSK image into drive k: 0, -1 (not an image), -2 (no such drive).
+int zx_disk_insert(ZX* z, int k, const uint8_t* data, int len, int wp) {
+    if (k < 0 || k > 1 || !z->fdc.drive[k].present) return -2;
+    fdc::Disk d;
+    if (!d.load(data, size_t(len))) return -1;
+    z->fdc.insert(k, std::move(d), wp != 0, z->t);
+    return 0;
+}
+// A disk with nothing on it, not even formatted.
+int zx_disk_blank(ZX* z, int k, int cyls, int sides, int wp) {
+    if (k < 0 || k > 1 || !z->fdc.drive[k].present) return -2;
+    fdc::Disk d;
+    d.blank(cyls, sides);
+    z->fdc.insert(k, std::move(d), wp != 0, z->t);
+    return 0;
+}
+void zx_disk_eject(ZX* z, int k) { if (k >= 0 && k <= 1) z->fdc.eject(k); }
+void zx_disk_wp(ZX* z, int k, int wp) { if (k >= 0 && k <= 1) z->fdc.drive[k].wp = wp != 0; }
+int zx_disk_loaded(ZX* z, int k) { return k >= 0 && k <= 1 && z->fdc.drive[k].loaded; }
+// The disk in drive k as an EDSK: its length (0 if none), then the bytes.
+static std::vector<uint8_t> disk_out;
+int zx_disk_save_len(ZX* z, int k) {
+    disk_out.clear();
+    if (k >= 0 && k <= 1 && z->fdc.drive[k].loaded) disk_out = z->fdc.drive[k].disk.save();
+    return int(disk_out.size());
+}
+void zx_disk_save_get(ZX* z, uint8_t* out) { (void)z; memcpy(out, disk_out.data(), disk_out.size()); }
+// The registers, as an IN or OUT now would reach them.
+int zx_fdc_status(ZX* z) { return z->fdc_fitted ? z->fdc.status(z->t) : 0xFF; }
+int zx_fdc_read(ZX* z) { return z->fdc_fitted ? z->fdc.read(z->t) : 0xFF; }
+void zx_fdc_write(ZX* z, int v) { if (z->fdc_fitted) z->fdc.write(uint8_t(v), z->t); }
+// What it's doing: phase, PCN of units 0-3, drive A and B's head, motor, ready, loaded.
+void zx_fdc_state(ZX* z, int* out) {
+    fdc::Upd765& f = z->fdc;
+    out[0] = f.phase_now();
+    for (int u = 0; u < 4; u++) out[1 + u] = f.pcn_of(u);
+    for (int k = 0; k < 2; k++) {
+        out[5 + k] = f.drive[k].cyl;
+        out[7 + k] = f.drive[k].motor;
+        out[9 + k] = f.drive[k].ready(z->t);
+        out[11 + k] = f.drive[k].loaded;
+    }
+}
+// Every command the controller has run: 40 bytes each (T-state it began, command bytes, result bytes,
+// bytes moved in the execution phase, T-state it ended: its last result byte read).
+int zx_fdc_log_len(ZX* z) { return int(z->fdc.log.size()); }
+void zx_fdc_log_get(ZX* z, uint8_t* out) {
+    for (const auto& e : z->fdc.log) {
+        memset(out, 0, 40);
+        memcpy(out, &e.t, 8);
+        out[8] = e.ncmd;
+        memcpy(out + 9, e.cmd, 9);
+        out[18] = e.nres;
+        memcpy(out + 19, e.res, 7);
+        memcpy(out + 26, &e.xfer, 4);
+        memcpy(out + 32, &e.done, 8);
+        out += 40;
+    }
+}
+void zx_fdc_log_clear(ZX* z) { z->fdc.log.clear(); }
+
+// Any port, as an IN or OUT by the CPU now would reach it (side effects and all).
+int zx_port_in(ZX* z, int port) { return io_read(*z, uint16_t(port)); }
+void zx_port_out(ZX* z, int port, int v) { io_write(*z, uint16_t(port), uint8_t(v)); }
 
 }  // extern "C"

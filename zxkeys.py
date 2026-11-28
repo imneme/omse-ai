@@ -314,7 +314,7 @@ def screen_text(zx, udg_as=None):
     chars = (mem[23606] | (mem[23607] << 8)) + 256
     udg = mem[23675] | (mem[23676] << 8)
     glyphs = {}
-    if getattr(zx, 'model', 48) == '+2a':       # its editor and menus print in ROM 3's font, whichever ROM is paged
+    if getattr(zx, 'model', 48) in ('+2a', '+3'):       # its editor and menus print in ROM 3's font, whichever ROM is paged
         for c in range(32, 128):                # (and CHARS may point anywhere meanwhile), so that font comes first
             g = bytes(zx.rom[0x3C00 + c * 8 + k] for k in range(8))
             glyphs.setdefault(g, {0x60: '£', 0x7F: '©', 0x5E: '↑'}.get(c, chr(c)))
@@ -331,7 +331,7 @@ def screen_text(zx, udg_as=None):
         g = bytes([top] * 4 + [bot] * 4)
         glyphs.setdefault(g, UNICODE_BLOCKS[b] if b else ' ')
     scr, at = mem, 0x4000                      # the screen the ULA shows: bank 7 on a 128 with 7FFD bit 3
-    if getattr(zx, 'model', 48) in (128, '+2a') and zx.lib.zx_paging(zx.z) & 8:
+    if getattr(zx, 'model', 48) in (128, '+2a', '+3') and zx.lib.zx_paging(zx.z) & 8:
         import ctypes
         scr, at = ctypes.string_at(zx.lib.zx_bank(zx.z, 7), 6144), 0
     lines = []
