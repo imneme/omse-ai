@@ -109,7 +109,7 @@ curl -fLO "$base/48.rom" && curl -fLO "$base/128-0.rom" && curl -fLO "$base/128-
 | `docs/next-sources.md` | where the Next's distribution and VHDL come from, for the tests that use them |
 | `docs/hackers-guide.md` | *Under the Rubber Keys*: a hacker's guide to both machines, what's load-bearing and what not to disturb, with line references kept current by retrace |
 | `tools/mkfat.py` | SD-card images for the divMMC: FAT16 or FAT32 from a folder, and reading them back |
-| `tools/p3dsk.py` | +3 disk images: DSK and EDSK, +3DOS's files and headers, made and read without the emulator |
+| `tools/p3dsk.py` | +3 disk images: DSK and EDSK, +3DOS's files and headers, bootstraps, made and read without the emulator |
 | `docs/contention.md` | contention and the floating bus: the rule, its sources, how it's tested, and what's finessed |
 | `docs/divmmc.md` | the divMMC: how to drive it, the hardware it's held to, with sources, and its limits |
 | `docs/plus2a.md`, `docs/plus3.md` | the +2A and the +3: what each is, its controller and disks, with sources |

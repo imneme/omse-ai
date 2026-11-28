@@ -427,6 +427,92 @@ class Controller(Talk, unittest.TestCase):
         self.result(7)
         self.assertEqual(bytes(Disk.from_bytes(zx.disk_bytes()).find(0, 0, 4).data), new)
 
+    def interleaved(self):
+        d = test_disk()
+        order = [1, 6, 2, 7, 3, 8, 4, 9, 5]
+        d.tracks[(0, 0)] = [Sector(0, 0, r, 2, pattern(0, 0, r)) for r in order]
+        return d, order
+
+    def test_read_track_reads_in_the_order_they_pass_from_the_index_hole(self):
+        d, order = self.interleaved()
+        d.tracks[(0, 0)][3].st1 = d.tracks[(0, 0)][3].st2 = 0x20     # a data CRC error: read through
+        self.ready_with(d)
+        self.zx.run(3)                                  # wherever the disk is in its turn
+        self.cmd(0x42, 0, 0, 0, 1, 2, 9, 0x2A, 0xFF)    # Read a Track, R 1 N 2 EOT 9
+        self.assertEqual(self.read_exec(), b''.join(pattern(0, 0, r) for r in order))
+        st0, st1, st2, c, h, r, n = self.result(7)
+        self.assertEqual((st0, st1 & 0xA4, st2 & 0x20), (0x40, 0xA4, 0x20))   # AT; EN, DE, ND (R 5 isn't R 1); DD
+        self.assertEqual((c, h, r, n), (0, 0, 1, 2))
+
+    def test_read_track_takes_the_commands_n(self):
+        d, order = self.interleaved()
+        self.ready_with(d)
+        self.cmd(0x42, 0, 0, 0, 1, 1, 3, 0x2A, 0xFF)    # N 1: 256 bytes of each; EOT 3: three sectors
+        self.assertEqual(self.read_exec(), b''.join(pattern(0, 0, r)[:256] for r in order[:3]))
+        self.assertEqual(self.result(7)[:2], [0x40, 0x84])
+
+    def test_read_track_unformatted(self):
+        d = test_disk()
+        del d.tracks[(0, 0)]
+        self.ready_with(d)
+        self.cmd(0x42, 0, 0, 0, 1, 2, 9, 0x2A, 0xFF)
+        self.assertEqual(self.read_exec(), b'')
+        self.assertEqual(self.result(7)[:2], [0x40, 0x01])
+
+    def scan(self, code, key, r=1, eot=9, stp=1, sectors=9):
+        """A Scan of track 0 from R, the CPU sending key for each sector; returns the result."""
+        self.cmd(code, 0, 0, 0, r, 2, eot, 0x2A, stp)
+        sent = 0
+        t0 = self.now()
+        while self.zx.fdc_status() & 0xF0 not in (MSR_RESULT, MSR_IDLE):
+            if self.zx.fdc_status() & 0xF0 == MSR_EXEC_WR:
+                self.zx.fdc_out(key[sent % 512])
+                sent += 1
+            else:
+                self.tick(10)
+            self.assertLess(self.now() - t0, 2 * 3546900)
+        return self.result(7), sent
+
+    def test_scan_equal_finds_the_sector(self):
+        self.ready_with(test_disk())
+        res, sent = self.scan(0x51, pattern(0, 0, 3))
+        self.assertEqual(sent, 3 * 512)                 # sectors 1, 2, then 3 matched: no further
+        self.assertEqual(res, [0x00, 0x00, 0x08, 0, 0, 4, 2])   # SH; R stepped on past it
+
+    def test_scan_equal_not_found_by_eot(self):
+        self.ready_with(test_disk())
+        res, sent = self.scan(0x51, bytes([0x5A]) * 512)
+        self.assertEqual(sent, 9 * 512)
+        self.assertEqual(res[:3], [0x40, 0x80, 0x04])   # AT, EN, SN
+
+    def test_scan_ff_matches_anything(self):
+        self.ready_with(test_disk())
+        res, sent = self.scan(0x51, b'\xFF' * 512)
+        self.assertEqual((sent, res[2], res[5]), (512, 0x08, 2))
+
+    def test_scan_low_and_high_or_equal(self):
+        self.ready_with(test_disk())
+        res, sent = self.scan(0x59, b'\xFE' * 512)      # every disk byte <= FEh (FFh is a mask): met, not equal
+        self.assertEqual((sent, res[0], res[2] & 0x0C), (512, 0x00, 0x00))
+        res, sent = self.scan(0x5D, b'\x00' * 512)      # every disk byte >= 0: met
+        self.assertEqual((sent, res[2] & 0x0C), (512, 0x00))
+        res, sent = self.scan(0x5D, b'\xFE' * 512)      # >= FEh: not on any sector
+        self.assertEqual((sent, res[2] & 0x0C), (9 * 512, 0x04))
+
+    def test_a_scan_hit_is_not_spoilt_by_what_comes_after(self):
+        d = test_disk()
+        d.find(0, 0, 5).st2 = 0x01                      # sector 5 has no data mark
+        self.ready_with(d)
+        res, sent = self.scan(0x51, pattern(0, 0, 3))
+        self.assertEqual(res, [0x00, 0x00, 0x08, 0, 0, 4, 2])
+
+    def test_scan_steps_by_stp(self):
+        self.ready_with(test_disk())
+        res, sent = self.scan(0x51, pattern(0, 0, 4), stp=2)   # 1, 3, 5, 7, 9: never 4
+        self.assertEqual((sent, res[2] & 0x0C), (5 * 512, 0x04))
+        res, sent = self.scan(0x51, pattern(0, 0, 5), stp=2)
+        self.assertEqual((sent, res[2], res[5]), (3 * 512, 0x08, 7))
+
     def test_write_protected(self):
         self.ready_with(test_disk(), wp=True)
         self.cmd(WRITE, 0, 0, 0, 4, 2, 4, 0x2A, 0xFF)
@@ -676,6 +762,54 @@ class Plus3(unittest.TestCase):
         zx.tap('ENTER')                                 # Loader is the first item
         zx.run(600)
         self.assertIn('Booted by the Loader', screen(zx))
+
+    # A bootstrap of omse-ai's own, at FE10h (the +3 manual, ch. 8 pt 26: the Loader enters it with RAM pages
+    # 4, 7, 6, 3 mapped and the stack at FE00h): 7FFD first (page 3, where it runs, stays at C000h; ROM's low
+    # bit 1), then 1FFD out of the special mode (ROM 3, 48 BASIC); BANKM and BANK678 to match; IY for the
+    # ROM; stream 2 opened; the message printed with RST 10h; then the border, for ever.
+    BOOT = bytes([
+        0xF3,                         # FE10 DI
+        0x3E, 0x13,                   # FE11 LD A,13h
+        0x01, 0xFD, 0x7F,             # FE13 LD BC,7FFDh
+        0xED, 0x79,                   # FE16 OUT (C),A
+        0x3E, 0x04,                   # FE18 LD A,04h
+        0x06, 0x1F,                   # FE1A LD B,1Fh       (BC = 1FFDh)
+        0xED, 0x79,                   # FE1C OUT (C),A      (now ROM 3, pages 5, 2, 3)
+        0x32, 0x67, 0x5B,             # FE1E LD (5B67h),A   BANK678
+        0x3E, 0x13,                   # FE21 LD A,13h
+        0x32, 0x5C, 0x5B,             # FE23 LD (5B5Ch),A   BANKM
+        0xFD, 0x21, 0x3A, 0x5C,       # FE26 LD IY,5C3Ah
+        0x3E, 0x02,                   # FE2A LD A,2
+        0xCD, 0x01, 0x16,             # FE2C CALL 1601h     CHAN-OPEN
+        0x21, 0x43, 0xFE,             # FE2F LD HL,FE43h
+        0x7E,                         # FE32 LD A,(HL)
+        0xFE, 0xFF,                   # FE33 CP FFh
+        0x28, 0x04,                   # FE35 JR Z,FE3Bh
+        0xD7,                         # FE37 RST 10h
+        0x23,                         # FE38 INC HL
+        0x18, 0xF7,                   # FE39 JR FE32h
+        0xED, 0x5F,                   # FE3B LD A,R
+        0xE6, 0x07,                   # FE3D AND 7
+        0xD3, 0xFE,                   # FE3F OUT (FEh),A
+        0x18, 0xF8,                   # FE41 JR FE3Bh
+    ]) + bytes([22, 10, 4]) + b'This disk boots itself.' + bytes([22, 12, 2]) + b'Its own code, run at FE10h.' + b'\xFF'
+
+    def test_a_disk_that_boots_itself(self):
+        d = Disk.plus3()
+        d.set_boot(self.BOOT)
+        self.assertEqual(sum(d.find(0, 0, 1).data) & 0xFF, 3)
+        zx = self.boot(d)
+        zx.tap('ENTER')                                 # Loader
+        zx.run(400)
+        s = screen(zx)
+        self.assertIn('This disk boots itself.', s)
+        self.assertIn('Its own code, run at FE10h.', s)
+        self.assertTrue(0xFE3B <= zx.pc <= 0xFE42, hex(zx.pc))
+        d.find(0, 0, 1).data[100] ^= 1                  # the sum's no longer 3: not a bootstrap
+        zx = self.boot(d)
+        zx.tap('ENTER')
+        zx.run(400)
+        self.assertNotIn('This disk boots itself.', screen(zx))
 
     def test_format_writes_what_p3dsk_calls_a_plus3_disk(self):
         zx = self.boot(None)

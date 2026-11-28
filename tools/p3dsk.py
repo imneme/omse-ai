@@ -14,6 +14,7 @@ list it and take files off. Pure Python 3, standard library only.
     p3dsk.py ls   IMG
     p3dsk.py cat  IMG NAME [--raw]             the file's bytes, header off
     p3dsk.py info IMG                          tracks, sectors, IDs
+    p3dsk.py boot IMG CODE                     make it boot: CODE runs at FE10h
 
 It's omse-ai's own: written so that disks the emulated +3 writes can be
 checked by something that isn't the +3, and disks the +3 reads can be made by
@@ -47,6 +48,11 @@ The file system: the Spectrum +3 manual, chapter 8 part 27 ("+3DOS"):
     0-126 mod 256;
   - +3 BASIC's use of the 8 bytes: program 0 / length / 8000h or LINE /
     offset to the variables; CODE 3 / length / load address.
+A disk that boots itself (the +3 manual, chapter 8 part 26): the Loader
+reads track 0 sector 1 into page 3 at FE00h and enters it at FE10h, with RAM
+pages 4, 7, 6 and 3 mapped and the stack at FE00h, if the sector's 512 bytes
+sum to 3 mod 256; its first 16 bytes are the disk specification, and byte 15
+is free to make the sum come out right.
 The directory entries are CP/M's (+3DOS "uses the CP/M file structure"):
 user, name, type, EX, S1, S2, RC, then 16 one-byte block numbers, as a disk
 of fewer than 256 blocks has.
@@ -178,6 +184,18 @@ class Disk:
             boot.data[len(P3_SPEC):16] = bytes(16 - len(P3_SPEC))
         return d
 
+    def set_boot(self, code):
+        """Make track 0 sector 1 a bootstrap: the disk specification, then `code`, which the Loader runs at
+        FE10h, and byte 15 set so the sector sums to 3."""
+        code = bytes(code)
+        if len(code) > 512 - 16:
+            raise ValueError(f'a bootstrap has {512 - 16} bytes after the disk specification, not {len(code)}')
+        boot = self.find(0, 0, P3_FIRST)
+        sector = bytearray(P3_SPEC.ljust(16, b'\0') + code)
+        sector += bytes(512 - len(sector))
+        sector[15] = (3 - sum(sector[:15]) - sum(sector[16:])) & 0xFF
+        boot.data[:512] = sector
+
     def _lsec(self, k):
         """Logical sector k (from the end of the reserved tracks) as a Sector."""
         c = P3_RESERVED + k // P3_SECTORS
@@ -300,6 +318,7 @@ def main(argv=None):
     p = sub.add_parser('ls'); p.add_argument('img')
     p = sub.add_parser('cat'); p.add_argument('img'); p.add_argument('name'); p.add_argument('--raw', action='store_true')
     p = sub.add_parser('info'); p.add_argument('img')
+    p = sub.add_parser('boot'); p.add_argument('img'); p.add_argument('code')
     a = ap.parse_args(argv)
     if a.cmd == 'new':
         Path(a.img).write_bytes(Disk.plus3(spec=a.spec).to_edsk())
@@ -321,6 +340,10 @@ def main(argv=None):
         d = Disk.from_bytes(Path(a.img).read_bytes())
         h, data = d.get(a.name)
         sys.stdout.buffer.write((h or b'') + data if a.raw else data)
+    elif a.cmd == 'boot':
+        d = Disk.from_bytes(Path(a.img).read_bytes())
+        d.set_boot(Path(a.code).read_bytes())
+        Path(a.img).write_bytes(d.to_edsk())
     elif a.cmd == 'info':
         d = Disk.from_bytes(Path(a.img).read_bytes())
         print(f'{d.cyls} tracks, {d.sides} side(s), creator {d.creator.decode("latin-1")!r}')

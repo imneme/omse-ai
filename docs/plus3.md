@@ -52,9 +52,9 @@ silent. `tests/test_plus3.py` holds each one.
 | Read Data, Read Deleted Data | sectors R to EOT, all of C, H, R, N matching; MT carries on to side 1; SK skips a sector with the other kind of mark, otherwise it's read and CM ends the command; a sector imaged with a data CRC error is read and ends with DE and DD |
 | Write Data, Write Deleted Data | R to EOT, written whole; NW if the disk is write-protected |
 | Format a Track | N, SC, GPL, D, then C H R N for each sector, in any order; the data fields are D; result ST0 ST1 ST2 0 0 0 N |
+| Read a Track | from the index hole, every sector's data field in the order they pass, 128 << N bytes of the command's N (whatever the sector's own size); errors noted and read through; ND if a sector's ID isn't the command's (the last sector's, as MAME has it); done after EOT sectors with AT and EN; MA if there's no ID at all |
+| Scan Equal, Low or Equal, High or Equal | R to EOT, R stepping by STP (1 or 2): each sector's data compared with the bytes the CPU sends, FFh on either side meeting any condition; the first sector that meets it ends the command (SH if every byte was equal, neither SH nor SN for a met inequality), R stepped on past it; none by EOT is SN, with AT and EN; a deleted mark makes its sector the last (SK 0) or is skipped (SK 1), CM either way |
 | anything else | invalid: 80h (the 765B's Version command too) |
-
-Read a Track and the three Scans aren't there yet: they answer as invalid.
 
 ## What +3DOS does with it
 
@@ -74,6 +74,11 @@ Run on omse-ai, the +3's ROM (v4.0, and the +2A's v4.1) talks to the controller 
 - A +2A's own ROM, finding the controller, calls the machine a +3: its menu says "128 +3" instead of
   "128 +2A", and "Drives A: and M: available." instead of "Drive M: available."
 
+A disk can boot itself: the Loader first reads track 0 sector 1, and if its 512 bytes sum to 3 mod 256 it
+loads the sector into RAM page 3 at FE00h and runs it from FE10h, with pages 4, 7, 6 and 3 mapped (the
++3 manual, chapter 8 part 26). `p3dsk.py boot IMG CODE` makes such a disk (`Disk.set_boot()`), and
+`test_a_disk_that_boots_itself` boots one: omse-ai's own bootstrap, which pages in 48 BASIC and prints.
+
 The messages are a real +3's: "Drive A: not ready - Retry, Ignore or Cancel?" with no disk in (and
 "Drive not ready" after C), "Disk is write protected". The menu's Loader runs a program called DISK.
 
@@ -86,7 +91,8 @@ as an EDSK; `save_disk(path)` writes it. A weak sector (an EDSK with several cop
 copy each time it's read. `insert_disk()` with no image puts in a blank, unformatted disk.
 
 `tools/p3dsk.py` makes and reads +3 disks without the emulator: `new` (formatted as the +3's FORMAT
-formats one, byte for byte; `--spec` adds a disk specification, as a PCW's disk has),
+formats one, byte for byte; `--spec` adds a disk specification, as a PCW's disk has), `boot` (a
+bootstrap the Loader runs),
 `put` (with the PLUS3DOS header, as a BASIC program or CODE), `ls`, `cat` and `info`. Its sources are the
 EDSK definition and the +3 manual's +3DOS chapter.
 
@@ -125,6 +131,6 @@ holds it, within a second or two.
 
 With `fdc_timing(False)` the same LOAD takes about 4 s, all of it +3DOS's own work.
 
-What isn't there: Read a Track and the Scans; the brief drop of RQM after each command byte (the
+What isn't there: the brief drop of RQM after each command byte (the
 datasheet's 12 µs; +3DOS waits that long anyway); a write's overrun leaving a half-written sector
 (the sector keeps its old data); and the head moving step by step during a seek (it arrives at the end).

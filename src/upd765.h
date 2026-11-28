@@ -31,6 +31,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -309,6 +310,10 @@ private:
     std::vector<size_t> wfrom;
     Drive* wdrive = nullptr;
     std::vector<uint8_t> fids;
+    // scanning: for each sector scheduled, when its CRC has gone by; this sector's comparison so far
+    std::vector<uint64_t> scan_end;
+    std::vector<std::array<uint8_t, 3>> scan_flags;   // ST0-ST2 as they stood when each was scheduled
+    bool scan_ok = true, scan_eq = true;
 
     uint64_t ms(int m) const { return uint64_t(hz) * uint64_t(m) / 1000; }
     uint64_t later(uint64_t dt) const { return timed ? now + dt : now; }
@@ -339,7 +344,10 @@ private:
         }
     }
 
-    bool writing() const { return op == C_WRITE || op == C_WRITE_DEL || op == C_FORMAT; }
+    // the execution phases where the CPU sends the bytes: Write Data, Format, and the Scans (whose bytes
+    // are compared with the disk's)
+    bool writing() const { return op == C_WRITE || op == C_WRITE_DEL || op == C_FORMAT || scanning(); }
+    bool scanning() const { return op == C_SCAN_EQ || op == C_SCAN_LE || op == C_SCAN_HE; }
 
     // US1 isn't connected: units 0 and 2 are drive A, 1 and 3 drive B.
     Drive* unit_drive(int u) { return drive[u & 1].present ? &drive[u & 1] : nullptr; }
@@ -396,7 +404,8 @@ private:
     }
 
     void to_result() {
-        if (op == C_READ || op == C_READ_DEL || op == C_WRITE || op == C_WRITE_DEL || op == C_READ_ID || op == C_FORMAT) {
+        if (op == C_READ || op == C_READ_DEL || op == C_WRITE || op == C_WRITE_DEL || op == C_READ_ID || op == C_FORMAT ||
+            op == C_READ_TRACK || scanning()) {
             // the head unloads HUT after the command (16 ms a unit, 0 meaning 16, doubled at 4 MHz)
             const int hut = spec[0] & 0x0F;
             head_until = now + ms(32 * (hut ? hut : 16));
@@ -479,9 +488,14 @@ private:
             return write_data(u);
         case C_FORMAT:
             return format(u);
+        case C_READ_TRACK:
+            return read_track(u);
+        case C_SCAN_EQ:
+        case C_SCAN_LE:
+        case C_SCAN_HE:
+            return scan(u);
         default:
-            // Read Track and the Scans aren't here yet; everything else is invalid (80h, no interrupt)
-            return invalid();
+            return invalid();                           // 80h, no interrupt
         }
     }
 
@@ -590,7 +604,9 @@ private:
     // The bytes a read of the sector gives: 128 << N (DTL when N is 0), from what was imaged; a weak
     // sector (several copies stored) gives the next copy each time; a short one runs on into gap bytes.
     std::vector<uint8_t> sector_bytes(Sector& s) {
-        const size_t size = cmd[5] == 0 ? std::max<size_t>(1, cmd[8]) : size_t(sector_size(s.n));
+        return sector_bytes(s, cmd[5] == 0 ? std::max<size_t>(1, cmd[8]) : size_t(sector_size(s.n)));
+    }
+    std::vector<uint8_t> sector_bytes(Sector& s, size_t size) {
         const size_t full = size_t(sector_size(s.n));
         size_t from = 0;
         if (s.data.size() > full && s.data.size() % full == 0) from = (s.reads++ % (s.data.size() / full)) * full;
@@ -669,6 +685,106 @@ private:
         return false;
     }
 
+    // Read a Track: from the index hole, every sector's data field in the order they pass, 128 << N
+    // bytes of the command's N each (DTL for N 0), whatever the sector's own size; errors noted and
+    // read through; ND if a sector's ID isn't the command's (the last one's, as MAME has it); done after
+    // EOT sectors, with AT and EN (no TC on a +3; MAME's read_track_continue); MA if no ID at all.
+    void read_track(int u) {
+        Drive* d;
+        uint64_t from;
+        Track* tr = begin(u, d, from);
+        rc = cmd[2]; rh = cmd[3]; rr = cmd[4]; rn = cmd[5];
+        if (st0 & 0x08) return to_result();
+        if (!tr) { st0 |= 0x40; st1 |= 0x01; return end_at(two_holes(*d, byte_at(*d, from))); }
+        const std::vector<int> pos = layout(*tr);
+        const size_t nsec = tr->sectors.size();
+        const size_t size = cmd[5] == 0 ? std::max<size_t>(1, cmd[8]) : size_t(sector_size(cmd[5]));
+        const uint64_t index = next_pos(byte_at(*d, from) + 1, 0);
+        uint64_t b = index;
+        for (size_t count = 0;; count++) {
+            if (count == 2 * nsec) {                    // round to the index hole a second time: give up
+                st0 |= 0x40;
+                b = index + 2 * TRACK_BYTES;
+                break;
+            }
+            Sector& s = tr->sectors[count % nsec];
+            const uint64_t start = index + uint64_t(count / nsec) * TRACK_BYTES + uint64_t(pos[count % nsec]);
+            if (s.c == cmd[2] && s.h == cmd[3] && s.r == cmd[4] && s.n == cmd[5]) st1 &= uint8_t(~0x04);
+            else st1 |= 0x04;
+            if ((s.st1 & 0x20) && !(s.st2 & 0x20)) st1 |= 0x20;                       // ID CRC: noted
+            if (s.st2 & 0x01) { st0 |= 0x40; st1 |= 0x01; st2 |= 0x01; b = start + DATA_AT; break; }  // MA MD
+            b = schedule(*d, start, sector_bytes(s, size));
+            if ((s.st1 & 0x20) && (s.st2 & 0x20)) { st1 |= 0x20; st2 |= 0x20; }       // data CRC: noted
+            if (count + 1 == cmd[6]) { st0 |= 0x40; st1 |= 0x80; break; }              // EOT sectors: EN
+        }
+        end_at(time_of(*d, b));
+    }
+
+    // The Scans: R to EOT (R stepping by STP, 1 or 2), each sector's data compared byte by byte with the
+    // bytes the CPU sends, FFh on either side meeting any condition; the first sector all equal (SH), or
+    // all low-or-equal / high-or-equal for those two (neither SH nor SN when not all equal), ends it at
+    // that sector's end, R stepped on past it; none by EOT is SN, with AT and EN (the datasheet; MAME for
+    // the end without TC). A deleted mark with SK 0 makes that sector the last; SK 1 skips it; both set CM.
+    void scan(int u) {
+        Drive* d;
+        uint64_t from;
+        Track* tr = begin(u, d, from);
+        rc = cmd[2]; rh = cmd[3]; rr = cmd[4]; rn = cmd[5];
+        scan_end.clear();
+        scan_flags.clear();
+        scan_ok = scan_eq = true;
+        if (st0 & 0x08) return to_result();
+        if (!tr) { st0 |= 0x40; st1 |= 0x05; return end_at(two_holes(*d, byte_at(*d, from))); }
+        const bool sk = cmd[0] & 0x20;
+        const int stp = cmd[8] == 2 ? 2 : 1;
+        uint64_t b = byte_at(*d, from);
+        bool reached_eot = false;
+        for (;;) {
+            const int k = find(tr, rc, rh, rr, rn);
+            if (k < 0) { b = byte_at(*d, two_holes(*d, b)); break; }
+            Sector& s = tr->sectors[size_t(k)];
+            const uint64_t start = next_pos(b, layout(*tr)[size_t(k)]);
+            if (s.st2 & 0x01) { st0 |= 0x40; st1 |= 0x01; st2 |= 0x01; b = start + DATA_AT; break; }
+            const bool deleted = s.st2 & 0x40;
+            if (deleted) st2 |= 0x40;
+            if (deleted && sk) {
+                b = start + DATA_AT + sector_size(s.n) + 2;
+            } else {
+                b = schedule(*d, start, sector_bytes(s));
+                scan_end.push_back(time_of(*d, b));
+                scan_flags.push_back({st0, st1, st2});
+                if (deleted) { reached_eot = true; break; }              // the last sector, as if EOT
+            }
+            if (rr == cmd[6]) { reached_eot = true; break; }
+            rr = uint8_t(rr + stp);
+        }
+        if (reached_eot) { st0 |= 0x40; st1 |= 0x80; st2 |= 0x04; }    // nothing met: SN, and the end
+        end_at(time_of(*d, b));
+    }
+
+    void scan_byte(uint8_t p) {
+        const uint8_t dv = xfer[xpos];
+        if (dv != p && dv != 0xFF && p != 0xFF) {
+            scan_eq = false;
+            if (op == C_SCAN_EQ || (op == C_SCAN_LE && dv > p) || (op == C_SCAN_HE && dv < p)) scan_ok = false;
+        }
+        const bool sector_done = last_of_sector[xpos];
+        const uint16_t k = xsec[xpos];
+        xpos++;
+        if (!sector_done) return;
+        if (!scan_ok) { scan_ok = scan_eq = true; return; }
+        // met: done at this sector's end, R stepped past it (or, at EOT, the next cylinder), as with TC
+        const Chrn& s = chrn[k];
+        const int stp = cmd[8] == 2 ? 2 : 1;
+        st0 = uint8_t(scan_flags[k][0] & ~0xC0);       // as things stood at this sector, not later ones
+        st1 = uint8_t(scan_flags[k][1] & ~0x84);
+        st2 = uint8_t((scan_flags[k][2] & ~0x0C) | (scan_eq ? 0x08 : 0));
+        rc = s.c; rh = s.h; rn = s.n;
+        if (s.r == cmd[6]) { rc = uint8_t(s.c + 1); rr = 1; } else rr = uint8_t(s.r + stp);
+        result_at = timed ? scan_end[k] : now;
+        xfer.resize(xpos); avail.resize(xpos); last_of_sector.resize(xpos); xsec.resize(xpos);
+    }
+
     // Write Data / Write Deleted Data: as a read, each sector found as its ID comes round, its bytes
     // wanted one at a time as its data field goes by; each sector is written whole when its last byte
     // comes (a short DTL write padded with zeros, as the datasheet has it for TC).
@@ -732,6 +848,7 @@ private:
 
     void exec_write(uint8_t v) {
         entry.xfer++;
+        if (scanning()) return scan_byte(v);
         xfer[xpos++] = v;
         if (op == C_FORMAT) {
             if (xpos == xfer.size()) format_commit();
