@@ -124,6 +124,14 @@ struct ZX {
     bool timex = false;
     uint8_t portff = 0;
     uint8_t fbw[2 * FB_W * FB_H];
+    // ULAplus (an option too: the Next and the ZX-Uno have it). Port BF3B picks a group (b7:6: 00 the palette,
+    // 01 the mode) and, for the palette, an entry (b5:0); port FF3B writes the entry (GGGRRRBB) or, in the mode
+    // group, turns the palette on with b0. On, a cell's ink is entry 16 x (its attribute's b7:6) + its ink, and
+    // its paper that + 8 + its paper, with no FLASH; the frame holds 16 + the entry, and ulap_frame is the palette
+    // as the last frame ended, which is what pictures use
+    bool ulaplus = false, ulap_en = false;
+    uint8_t ulap_mode = 0, ulap_index = 0;
+    uint8_t ulap_pal[64] = {}, ulap_frame[64] = {};
 
     std::vector<uint8_t> tape;       // TAP bytes to LOAD from
     size_t tape_pos = 0;
@@ -363,16 +371,21 @@ static inline void mem_write(ZX& z, uint16_t a, uint8_t v) {
 
 static inline int fb_first_line(const ZX& z) { return z.screen_line0 - 48; }
 
-// The Timex modes, as the Next's ULA has them (its zxula.vhd, through omse-ai's Next core, nextcore.cpp's
+// The Timex modes and ULAplus, as the Next's ULA has them (its zxula.vhd, through omse-ai's Next core, nextcore.cpp's
 // ula_pixel): none while the 128's shadow screen shows; b0 takes the display file from 2000h on (screen 1); b1
 // takes each cell's attribute from the second file's pixel byte at the same place (hi-colour, 8 x 1); b2 is
 // hi-res, each cell 16 pixels, its first 8 from the pixel byte and its next 8 from that second byte, in b5:3's
 // ink on the inverse paper, both BRIGHT, with the border in that paper too and no FLASH. fb keeps a pixel's first
-// sample, as the Next's 7 MHz frame does; fbw keeps both.
-static void draw8_timex(ZX& z, uint8_t* dst, uint8_t* wide, int sl, int sc) {
-    const int mode = z.screen7 ? 0 : z.portff & 7;
-    const bool hires = mode & 4;
-    const uint8_t ink_t = ((z.portff >> 3) & 7) | 8, paper_t = (~(z.portff >> 3) & 7) | 8;
+// sample, as the Next's 7 MHz frame does; fbw keeps both. With ULAplus on (zxula:539-548), a colour is the
+// palette's entry 16 x the attribute's b7:6 + 8 for paper + the colour, kept in the frame as 16 + the entry;
+// hi-res's colours both take paper's half of the second group (its attribute is 40h | paper << 3 | ink), and
+// the border is the first group's paper.
+static void draw8_ext(ZX& z, uint8_t* dst, uint8_t* wide, int sl, int sc) {
+    const int mode = (!z.timex || z.screen7) ? 0 : z.portff & 7;
+    const bool hires = mode & 4, ulap = z.ulap_en;
+    const uint8_t ti = (z.portff >> 3) & 7, tp = ~(z.portff >> 3) & 7;
+    const uint8_t ink_t = ulap ? 16 + 16 + 8 + ti : ti | 8, paper_t = ulap ? 16 + 16 + 8 + tp : tp | 8;
+    const uint8_t border = hires ? paper_t : ulap ? 16 + 8 + z.border : z.border;
     if (sl >= 0 && sl < 192 && sc >= 0 && sc < 32) {
         const uint8_t* scr = z.scr;
         const uint16_t pa = ((sl & 0xC0) << 5) | ((sl & 0x07) << 8) | ((sl & 0x38) << 2) | sc;
@@ -384,15 +397,23 @@ static void draw8_timex(ZX& z, uint8_t* dst, uint8_t* wide, int sl, int sc) {
             for (int i = 0; i < 8; i++) dst[i] = wide[2 * i];
             return;
         }
-        const uint8_t bright = (second & 0x40) ? 8 : 0;
-        uint8_t ink = (second & 7) | bright, paper = ((second >> 3) & 7) | bright;
-        if ((second & 0x80) && z.flash_inv) {
-            const uint8_t tmp = ink; ink = paper; paper = tmp;
+        uint8_t ink, paper;
+        if (ulap) {
+            const uint8_t group = 16 + ((second >> 6) << 4);
+            ink = group + (second & 7);
+            paper = group + 8 + ((second >> 3) & 7);
+        } else {
+            const uint8_t bright = (second & 0x40) ? 8 : 0;
+            ink = (second & 7) | bright;
+            paper = ((second >> 3) & 7) | bright;
+            if ((second & 0x80) && z.flash_inv) {
+                const uint8_t tmp = ink; ink = paper; paper = tmp;
+            }
         }
         for (int i = 0; i < 8; i++) dst[i] = wide[2 * i] = wide[2 * i + 1] = (bits & (0x80 >> i)) ? ink : paper;
     } else {
-        memset(dst, hires ? paper_t : z.border, 8);
-        memset(wide, hires ? paper_t : z.border, 16);
+        memset(dst, border, 8);
+        memset(wide, border, 16);
     }
 }
 
@@ -402,7 +423,7 @@ static void draw8(ZX& z) {
     uint8_t* dst = &z.fb[row * FB_W + col * 8];
     const int sl = z.line - z.screen_line0;
     const int sc = col - SCREEN_START_COL;
-    if (z.timex) return draw8_timex(z, dst, &z.fbw[row * 2 * FB_W + col * 16], sl, sc);
+    if (z.timex || z.ulap_en) return draw8_ext(z, dst, &z.fbw[row * 2 * FB_W + col * 16], sl, sc);
     if (sl >= 0 && sl < 192 && sc >= 0 && sc < 32) {
         const uint8_t* scr = z.scr;
         uint16_t off = ((sl & 0xC0) << 5) | ((sl & 0x07) << 8) | ((sl & 0x38) << 2) | sc;
@@ -490,6 +511,7 @@ static uint8_t io_read_dev(ZX& z, uint16_t addr) {
         return v;
     }
     if ((addr & 0xE0) == 0) return z.kempston;  // Kempston joystick, 0x1F
+    if (z.ulaplus && addr == 0xFF3B) return z.ulap_mode ? z.ulap_en : z.ulap_pal[z.ulap_index];  // as the Next's
     return floating_bus(z, addr);               // nobody answers
 }
 
@@ -521,6 +543,13 @@ static void io_write(ZX& z, uint16_t addr, uint8_t v) {
         else if (z.fdc_fitted && (addr & 0xF002) == 0x3000) z.fdc.write(v, z.t);
     }
     if (z.timex && (addr & 0xFF) == 0xFF) z.portff = v;   // the Timex port, on A0-A7 as the Next decodes it
+    if (z.ulaplus && addr == 0xBF3B) {                  // ULAplus: all sixteen bits decoded, as the Next does
+        z.ulap_mode = v >> 6;
+        if (z.ulap_mode == 0) z.ulap_index = v & 0x3F;
+    } else if (z.ulaplus && addr == 0xFF3B) {
+        if (z.ulap_mode == 0) z.ulap_pal[z.ulap_index] = v;
+        else if (z.ulap_mode == 1) z.ulap_en = v & 1;
+    }
     if (z.div_fitted) {                     // decoded on A0-A7 only
         switch (addr & 0xFF) {
         case 0xE3:                          // control; MAPRAM can be set, never cleared
@@ -626,6 +655,7 @@ static inline void advance(ZX& z) {
         if (++z.line == z.lines) {
             z.line = 0;
             z.frame++;
+            if (z.ulaplus) memcpy(z.ulap_frame, z.ulap_pal, sizeof z.ulap_pal);
             if (--z.flash_count == 0) {
                 z.flash_count = FLASH_FRAMES;
                 z.flash_inv = !z.flash_inv;
@@ -864,6 +894,8 @@ static void power_on(ZX& z) {
     memset(z.fb, 7, sizeof z.fb);
     memset(z.fbw, 7, sizeof z.fbw);
     z.portff = 0;
+    z.ulap_en = false;
+    z.ulap_mode = z.ulap_index = 0;
     if (z.model != 48) {
         // back to ROM 0, bank 0, normal screen, unlocked (and 1FFD 0 on a +2A)
         z.locked = false;
@@ -1287,6 +1319,15 @@ void zx_timex(ZX* z, int on) { z->timex = on != 0; if (!z->timex) z->portff = 0;
 int zx_timex_on(ZX* z) { return z->timex; }
 int zx_timex_port(ZX* z) { return z->portff; }
 const uint8_t* zx_framebuffer_wide(ZX* z) { return z->fbw; }
+// ULAplus, off by default. Off, ports BF3B and FF3B are nobody's; on, they're the palette's, and while its mode
+// group's b0 is set the frame's colours are 16 + a palette entry.
+void zx_ulaplus(ZX* z, int on) {
+    z->ulaplus = on != 0;
+    if (!z->ulaplus) { z->ulap_en = false; z->ulap_mode = z->ulap_index = 0; }
+}
+int zx_ulaplus_on(ZX* z) { return z->ulaplus; }
+void zx_ulaplus_state(ZX* z, int* out) { out[0] = z->ulap_en; out[1] = z->ulap_mode; out[2] = z->ulap_index; }
+void zx_ulaplus_palette(ZX* z, uint8_t* out, int frame) { memcpy(out, frame ? z->ulap_frame : z->ulap_pal, 64); }
 int zx_contention_on(ZX* z) { return z->contention; }
 uint64_t zx_stalled(ZX* z) { return z->stalled; }
 

@@ -130,6 +130,13 @@ PALETTE = [
     (0, 0, 0), (0, 0, N), (N, 0, 0), (N, 0, N), (0, N, 0), (0, N, N), (N, N, 0), (N, N, N),
     (0, 0, 0), (0, 0, B), (B, 0, 0), (B, 0, B), (0, B, 0), (0, B, B), (B, B, 0), (B, B, B),
 ]
+def ulaplus_rgb(v):
+    """A ULAplus palette entry (GGGRRRBB) as RGB, widened as the Next's video does: blue's third bit is B1 | B0, and
+    each 3-bit channel c becomes c << 5 | c << 2 | c >> 1."""
+    r, g, b = (v >> 2) & 7, (v >> 5) & 7, (v & 3) << 1 | ((v >> 1) | v) & 1
+    return tuple(c << 5 | c << 2 | c >> 1 for c in (r, g, b))
+
+
 COLOUR_NAMES = ['black', 'blue', 'red', 'magenta', 'green', 'cyan', 'yellow', 'white']
 
 # ---------------------------------------------------------------------------
@@ -217,6 +224,9 @@ def _load_lib():
         'zx_port_in': ([P, I], I), 'zx_port_out': ([P, I, I], None),
         'zx_timex': ([P, I], None), 'zx_timex_on': ([P], I), 'zx_timex_port': ([P], I),
         'zx_framebuffer_wide': ([P], P),
+        'zx_ulaplus': ([P, I], None), 'zx_ulaplus_on': ([P], I),
+        'zx_ulaplus_state': ([P, ctypes.POINTER(ctypes.c_int)], None),
+        'zx_ulaplus_palette': ([P, ctypes.POINTER(ctypes.c_uint8), I], None),
         'zx_floating_bus': ([P, I], None), 'zx_contention': ([P, I], None), 'zx_contention_on': ([P], I), 'zx_stalled': ([P], U64),
     }
     for name, (args, res) in sigs.items():
@@ -391,7 +401,8 @@ class Speccy:
             wide = self.timex_on
         data, w, h = self.indices(border, wide)
         im = Image.frombytes('P', (w, h), data)
-        im.putpalette([c for rgb in PALETTE for c in rgb])
+        pal = PALETTE + ([ulaplus_rgb(v) for v in self.ulaplus_palette()] if self.ulaplus_on else [])
+        im.putpalette([c for rgb in pal for c in rgb])
         im = im.convert('RGB')
         sx, sy = (max(1, scale // 2), 2 * max(1, scale // 2)) if wide else (scale, scale)
         if (sx, sy) != (1, 1):
@@ -681,6 +692,34 @@ class Speccy:
         shadow screen. Reads of port FF stay the floating bus (the Next's too, until NR 0x08 b2). Pictures are
         then taken from the two-samples-a-pixel frame (image(), shot())."""
         self.lib.zx_timex(self.z, 1 if on else 0)
+
+    def ulaplus(self, on=True):
+        """ULAplus, as the Next and the ZX-Uno have it: off by default, since no Sinclair machine had it; off,
+        ports BF3B and FF3B are nobody's. On, an OUT to BF3B picks a group (b7:6: 00 the palette, 01 the mode)
+        and, for the palette, one of its 64 entries (b5:0); an OUT to FF3B sets that entry (GGGRRRBB) or, in the
+        mode group, turns the palette on (b0). While it's on, a cell's ink is entry 16 x (its attribute's b7:6) +
+        its ink colour and its paper that + 8 + its paper colour; FLASH and BRIGHT pick the group instead, and the
+        border is entry 8 + its colour. The frame then holds 16 + the entry (indices()), and pictures colour it
+        with the palette as that frame ended (a change in mid-frame shows only from the next). IN from FF3B reads
+        the entry, or in the mode group whether it's on, as on the Next."""
+        self.lib.zx_ulaplus(self.z, 1 if on else 0)
+
+    @property
+    def ulaplus_on(self):
+        return bool(self.lib.zx_ulaplus_on(self.z))
+
+    @property
+    def ulaplus_state(self):
+        """(on, group, entry): whether the palette is in use, the group BF3B last picked, and its entry."""
+        out = (ctypes.c_int * 3)()
+        self.lib.zx_ulaplus_state(self.z, out)
+        return bool(out[0]), out[1], out[2]
+
+    def ulaplus_palette(self, frame=True):
+        """The 64 entries (GGGRRRBB): as the last frame ended (frame=True, what pictures use), or now."""
+        out = (ctypes.c_uint8 * 64)()
+        self.lib.zx_ulaplus_palette(self.z, out, 1 if frame else 0)
+        return list(out)
 
     @property
     def timex_on(self):
