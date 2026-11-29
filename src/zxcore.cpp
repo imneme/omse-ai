@@ -118,6 +118,12 @@ struct ZX {
     bool flash_inv = false;
 
     uint8_t fb[FB_W * FB_H];
+    // the Timex video modes (an option: no Sinclair machine had them; the Next, the ZX-Uno and the TS2068 do).
+    // Port FF's b2:0 pick the mode, b5:3 hi-res's ink, b6 stops the frame interrupt. fbw is the picture at two
+    // samples a pixel, 704 across, for hi-res's 512; drawn only while the option is on
+    bool timex = false;
+    uint8_t portff = 0;
+    uint8_t fbw[2 * FB_W * FB_H];
 
     std::vector<uint8_t> tape;       // TAP bytes to LOAD from
     size_t tape_pos = 0;
@@ -357,12 +363,46 @@ static inline void mem_write(ZX& z, uint16_t a, uint8_t v) {
 
 static inline int fb_first_line(const ZX& z) { return z.screen_line0 - 48; }
 
+// The Timex modes, as the Next's ULA has them (its zxula.vhd, through omse-ai's Next core, nextcore.cpp's
+// ula_pixel): none while the 128's shadow screen shows; b0 takes the display file from 2000h on (screen 1); b1
+// takes each cell's attribute from the second file's pixel byte at the same place (hi-colour, 8 x 1); b2 is
+// hi-res, each cell 16 pixels, its first 8 from the pixel byte and its next 8 from that second byte, in b5:3's
+// ink on the inverse paper, both BRIGHT, with the border in that paper too and no FLASH. fb keeps a pixel's first
+// sample, as the Next's 7 MHz frame does; fbw keeps both.
+static void draw8_timex(ZX& z, uint8_t* dst, uint8_t* wide, int sl, int sc) {
+    const int mode = z.screen7 ? 0 : z.portff & 7;
+    const bool hires = mode & 4;
+    const uint8_t ink_t = ((z.portff >> 3) & 7) | 8, paper_t = (~(z.portff >> 3) & 7) | 8;
+    if (sl >= 0 && sl < 192 && sc >= 0 && sc < 32) {
+        const uint8_t* scr = z.scr;
+        const uint16_t pa = ((sl & 0xC0) << 5) | ((sl & 0x07) << 8) | ((sl & 0x38) << 2) | sc;
+        const uint8_t bits = scr[(mode & 1) << 13 | pa];
+        const uint8_t second = scr[(mode & 2) ? 0x2000 | pa : (mode & 1) << 13 | (0x1800 + (sl >> 3) * 32 + sc)];
+        if (hires) {
+            const unsigned both = bits << 8 | second;
+            for (int i = 0; i < 16; i++) wide[i] = (both & (0x8000 >> i)) ? ink_t : paper_t;
+            for (int i = 0; i < 8; i++) dst[i] = wide[2 * i];
+            return;
+        }
+        const uint8_t bright = (second & 0x40) ? 8 : 0;
+        uint8_t ink = (second & 7) | bright, paper = ((second >> 3) & 7) | bright;
+        if ((second & 0x80) && z.flash_inv) {
+            const uint8_t tmp = ink; ink = paper; paper = tmp;
+        }
+        for (int i = 0; i < 8; i++) dst[i] = wide[2 * i] = wide[2 * i + 1] = (bits & (0x80 >> i)) ? ink : paper;
+    } else {
+        memset(dst, hires ? paper_t : z.border, 8);
+        memset(wide, hires ? paper_t : z.border, 16);
+    }
+}
+
 static void draw8(ZX& z) {
     const int row = z.line - fb_first_line(z);
     const int col = z.cyc >> 2;
     uint8_t* dst = &z.fb[row * FB_W + col * 8];
     const int sl = z.line - z.screen_line0;
     const int sc = col - SCREEN_START_COL;
+    if (z.timex) return draw8_timex(z, dst, &z.fbw[row * 2 * FB_W + col * 16], sl, sc);
     if (sl >= 0 && sl < 192 && sc >= 0 && sc < 32) {
         const uint8_t* scr = z.scr;
         uint16_t off = ((sl & 0xC0) << 5) | ((sl & 0x07) << 8) | ((sl & 0x38) << 2) | sc;
@@ -480,6 +520,7 @@ static void io_write(ZX& z, uint16_t addr, uint8_t v) {
         else if ((addr & 0xF002) == 0x1000) write_1ffd(z, v);
         else if (z.fdc_fitted && (addr & 0xF002) == 0x3000) z.fdc.write(v, z.t);
     }
+    if (z.timex && (addr & 0xFF) == 0xFF) z.portff = v;   // the Timex port, on A0-A7 as the Next decodes it
     if (z.div_fitted) {                     // decoded on A0-A7 only
         switch (addr & 0xFF) {
         case 0xE3:                          // control; MAPRAM can be set, never cleared
@@ -577,7 +618,7 @@ static inline void advance(ZX& z) {
     z.t++;
     z.cyc++;
     if (z.line == 0) {
-        if (z.cyc == INT_AT) z.pins |= Z80_INT;
+        if (z.cyc == INT_AT && !(z.timex && (z.portff & 0x40))) z.pins |= Z80_INT;   // Timex b6: no INT
         else if (z.cyc == INT_AT + z.int_len) z.pins &= ~Z80_INT;
     }
     if (z.cyc == z.t_line) {
@@ -821,6 +862,8 @@ static void power_on(ZX& z) {
     z.flash_count = FLASH_FRAMES;
     z.flash_inv = false;
     memset(z.fb, 7, sizeof z.fb);
+    memset(z.fbw, 7, sizeof z.fbw);
+    z.portff = 0;
     if (z.model != 48) {
         // back to ROM 0, bank 0, normal screen, unlocked (and 1FFD 0 on a +2A)
         z.locked = false;
@@ -1238,6 +1281,12 @@ int zx_spi_early_at(ZX* z, int k) { return k < 4096 ? (z->spi_early_pc[k] << 8) 
 // the ULA has held the CPU since power-on.
 void zx_contention(ZX* z, int on) { z->contention = on != 0; }
 void zx_floating_bus(ZX* z, int on) { z->floating = on != 0; }
+// The Timex video modes, off by default (as every Sinclair machine). Off, port FF is the floating bus's alone and
+// nothing changes; on, writes to it set the mode, and fbw holds the picture at two samples a pixel.
+void zx_timex(ZX* z, int on) { z->timex = on != 0; if (!z->timex) z->portff = 0; }
+int zx_timex_on(ZX* z) { return z->timex; }
+int zx_timex_port(ZX* z) { return z->portff; }
+const uint8_t* zx_framebuffer_wide(ZX* z) { return z->fbw; }
 int zx_contention_on(ZX* z) { return z->contention; }
 uint64_t zx_stalled(ZX* z) { return z->stalled; }
 

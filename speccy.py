@@ -215,6 +215,8 @@ def _load_lib():
         'zx_fdc_state': ([P, ctypes.POINTER(ctypes.c_int)], None),
         'zx_fdc_log_len': ([P], I), 'zx_fdc_log_get': ([P, U8P], None), 'zx_fdc_log_clear': ([P], None),
         'zx_port_in': ([P, I], I), 'zx_port_out': ([P, I, I], None),
+        'zx_timex': ([P, I], None), 'zx_timex_on': ([P], I), 'zx_timex_port': ([P], I),
+        'zx_framebuffer_wide': ([P], P),
         'zx_floating_bus': ([P, I], None), 'zx_contention': ([P, I], None), 'zx_contention_on': ([P], I), 'zx_stalled': ([P], U64),
     }
     for name, (args, res) in sigs.items():
@@ -271,6 +273,7 @@ class Speccy:
         self.W, self.H = W, H
         self.mem = (ctypes.c_uint8 * 65536).from_address(self.lib.zx_memory(self.z))
         self._fb = (ctypes.c_uint8 * (W * H)).from_address(self.lib.zx_framebuffer(self.z))
+        self._fbw = (ctypes.c_uint8 * (2 * W * H)).from_address(self.lib.zx_framebuffer_wide(self.z))
         self._keys_down = set()       # names of matrix keys currently held
         self.frames = []              # (label, image) collected for contact sheets
         self.every = 0                # auto-collect every N frames (0 = off)
@@ -370,22 +373,29 @@ class Speccy:
         return path
 
     # -- the picture ---------------------------------------------------------
-    def indices(self, border=True):
-        """The last complete frame as palette indices (bytes, row-major)."""
-        raw = bytes(self._fb)
+    def indices(self, border=True, wide=False):
+        """The last complete frame as palette indices (bytes, row-major). wide=True gives the picture at two
+        samples a pixel (704 across, or 512 without the border), which the Timex modes draw while they're on."""
+        raw, W, x0, w = (bytes(self._fbw), 2 * self.W, 96, 512) if wide else (bytes(self._fb), self.W, 48, 256)
         if border:
-            return raw, self.W, self.H
-        rows = [raw[(48 + y) * self.W + 48:(48 + y) * self.W + 48 + 256] for y in range(192)]
-        return b''.join(rows), 256, 192
+            return raw, W, self.H
+        rows = [raw[(48 + y) * W + x0:(48 + y) * W + x0 + w] for y in range(192)]
+        return b''.join(rows), w, 192
 
-    def image(self, border=True, scale=1):
+    def image(self, border=True, scale=1, wide=None):
+        """The last frame as a PIL image. With the Timex modes on (or wide=True) it's the picture at two samples
+        a pixel, so hi-res's 512 across shows: 704 x 576 with the border, at least, which is the size of
+        scale=2 without them, and larger by scale // 2."""
         Image, _, _ = pil()
-        data, w, h = self.indices(border)
+        if wide is None:
+            wide = self.timex_on
+        data, w, h = self.indices(border, wide)
         im = Image.frombytes('P', (w, h), data)
         im.putpalette([c for rgb in PALETTE for c in rgb])
         im = im.convert('RGB')
-        if scale != 1:
-            im = im.resize((w * scale, h * scale), Image.NEAREST)
+        sx, sy = (max(1, scale // 2), 2 * max(1, scale // 2)) if wide else (scale, scale)
+        if (sx, sy) != (1, 1):
+            im = im.resize((w * sx, h * sy), Image.NEAREST)
         return im
 
     def shot(self, path, border=True, scale=2):
@@ -660,6 +670,26 @@ class Speccy:
         """Reads from a port nobody answers see what the ULA is fetching (on by
         default, as a real 48K or 128): docs/contention.md says how and when."""
         self.lib.zx_floating_bus(self.z, 1 if on else 0)
+
+    def timex(self, on=True):
+        """The Timex video modes on port FF, as the Next, the ZX-Uno and the TS2068 have them. Off by default,
+        since no Sinclair machine had them; off, port FF is the floating bus's alone and nothing changes. On, a
+        write to port FF sets b2:0: 000 screen 0; 001 screen 1, the display file at 6000h (2000h into bank 5);
+        010 hi-colour, an attribute for each pixel byte, from the same place in the second file; 110 hi-res,
+        512 x 192, each cell 16 pixels (the pixel byte's 8, then the second file's), in b5:3's ink on its inverse
+        paper, both BRIGHT, the border in that paper. b6 stops the frame interrupt. None while a 128 shows its
+        shadow screen. Reads of port FF stay the floating bus (the Next's too, until NR 0x08 b2). Pictures are
+        then taken from the two-samples-a-pixel frame (image(), shot())."""
+        self.lib.zx_timex(self.z, 1 if on else 0)
+
+    @property
+    def timex_on(self):
+        return bool(self.lib.zx_timex_on(self.z))
+
+    @property
+    def timex_port(self):
+        """Port FF as last written (0 while the Timex modes are off)."""
+        return self.lib.zx_timex_port(self.z)
 
     def contention(self, on=True):
         """The ULA's contention, as a real 48K or 128 has it: on by default. While
