@@ -231,6 +231,8 @@ Code called from BASIC with `USR` must **preserve the alternate HL'**, which the
 
 `asm` assembles with pasmo and puts the result in the deck; `until ADDR` and `run_until` stop at an address; `regs` and `peek` show the state. `zxdis.py` disassembles the ROM or a file. For a clean code/data split of any program, the core has an **execution map**: `zx.lib.zx_execmap(zx.z, 1, -1)` starts counting opcode fetches at every address (the last argument restricts counting to while one bank is paged at `0xC000`), and `zx.lib.zx_execmap_get(zx.z)` points at 65,536 counts. That's the input SkoolKit's `sna2ctl -m` wants.
 
+**A ROM of your own** (`Speccy(rom=PATH)`) runs on its own terms: the tape traps and the print hooks behind `printed()` work only for a ROM with Sinclair's bytes at their addresses, so yours keeps whatever code it has at `04C2h` and `0562h`. Two things still assume Sinclair's ROM: loading a snapshot (it goes through the `RETN` at `0072h`), and `type()` and `wait_ready()`, which know the 48K editor. Use `press`, `release` and `tap` for keys, and `run` or `run_until` to wait.
+
 ## Optional tools
 
 - **Pillow** is required (every picture). `pip install Pillow`.

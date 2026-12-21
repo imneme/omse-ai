@@ -51,9 +51,10 @@ class KeyTables:
             self.CODE[name] = rom[0x0205 + (4 - b) * 8 + (7 - r)]
         letters = [chr(ord('A') + i) for i in range(26)]
         digits = [str(d) for d in range(10)]
-        # token spellings
+        # token spellings (Sinclair's table ends where MAIN-KEYS starts; a ROM of
+        # one's own may have no table, so never read past that)
         toks, cur, a = [], '', 0x0095
-        while len(toks) < 92:
+        while len(toks) < 92 and a < 0x0205:
             c = rom[a]
             a += 1
             cur += chr(c & 0x7F)

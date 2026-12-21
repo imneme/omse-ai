@@ -63,6 +63,20 @@ class TestROMs(unittest.TestCase):
         self.assertIn('no ROM at', out)
         self.assertIn('Bring your own ROMs', out)
 
+    def test_a_rom_of_ones_own_has_no_tape_traps(self):
+        # The tape deck's traps and the print hooks are at Sinclair's addresses.
+        # A ROM of one's own with code at 04C2h (SA-BYTES in Sinclair's) runs it.
+        rom = bytearray(0x4000)
+        rom[0x0000:0x0004] = bytes([0xF3, 0xC3, 0xC2, 0x04])            # DI; JP 04C2h
+        rom[0x04C2:0x04C9] = bytes([0x3E, 0x42, 0x32, 0x00, 0x80, 0x18, 0xFE])  # LD A,42h; LD (8000h),A; JR $
+        own = OUT / 'own.rom'
+        own.parent.mkdir(parents=True, exist_ok=True)
+        own.write_bytes(bytes(rom))
+        zx = Speccy(rom=own, boot_frames=0)
+        zx.run(2)
+        self.assertEqual(zx.peek(0x8000), 0x42)
+        self.assertEqual(zx.saved_tape(), b'')
+
     def test_a_web_page_is_not_a_rom(self):
         page = OUT / 'page.rom'
         page.parent.mkdir(parents=True, exist_ok=True)

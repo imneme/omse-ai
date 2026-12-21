@@ -72,6 +72,7 @@ constexpr uint16_t ROM_SA_BYTES = 0x04C2;  // SA-BYTES entry
 constexpr uint16_t ROM_RET = 0x0555;       // a RET (SA/LD-END is POP AF; RET)
 constexpr uint16_t ROM_PRINT_A_2 = 0x15F2; // RST 10 jumps here
 constexpr uint16_t ROM_CHAN_OPEN = 0x1601;
+constexpr int NO_BASIC = -100;             // basic_slot when the ROM isn't Sinclair's 48 BASIC: no ROM hooks at all
 
 }  // namespace
 
@@ -91,7 +92,7 @@ struct ZX {
     int slot[4] = {-2, 5, 2, 0};  // what each 16K of the flat view shows: a RAM bank, or ROM r as -1 - r
     int mirror[4] = {-1, -1, -1, -1};  // the other slot showing the same bank (its writes go to both), or -1
     bool cont_slot[4] = {false, true, false, false};  // the slot's bank is contended (128, +2A)
-    int basic_slot = -2;      // slot 0's value when the 48 BASIC ROM is in (the ROM traps work only then)
+    int basic_slot = -2;      // slot 0's value when the 48 BASIC ROM is in (the ROM traps work only then; NO_BASIC: never)
     const uint8_t* scr = nullptr;  // the screen the ULA shows (bank 5, or 7), wherever it lives now
     int rom_sel = 0;
     bool screen7 = false;
@@ -921,11 +922,33 @@ ZX* zx_new(void) {
 
 void zx_free(ZX* z) { delete z; }
 
+// The ROM hooks (the tape deck's LD-BYTES and SA-BYTES traps, CHAN-OPEN and
+// PRINT-A-2) sit at addresses in Sinclair's 48 BASIC ROM.  A ROM of someone's
+// own can have anything there, and a trap would quietly take over its code
+// (a replacement ROM had a CP ' ' at 04C2h, so every character it looked at
+// "saved a block" and went on at 0555h).  So a ROM gets the hooks only if it
+// has Sinclair's bytes at all of them.  Every 48 BASIC ROM omse-ai knows does:
+// the 48's, the 128's ROM 1, and the +2A's and +3's ROM 3.
+static bool sinclair_basic(const uint8_t* r) {
+    static const struct { uint16_t a; int n; uint8_t b[3]; } sig[] = {
+        {ROM_SA_BYTES, 3, {0x21, 0x3F, 0x05}},      // LD HL,SA/LD-RET
+        {ROM_LD_BYTES_IN, 2, {0xDB, 0xFE}},         // IN A,(FEh)
+        {ROM_RET, 1, {0xC9}},                       // RET
+        {ROM_PRINT_A_2, 3, {0xD9, 0xE5, 0x2A}},     // EXX; PUSH HL; LD HL,(CURCHL)
+        {ROM_CHAN_OPEN, 3, {0x87, 0xC6, 0x16}},     // ADD A,A; ADD A,16h
+    };
+    for (const auto& s : sig)
+        for (int k = 0; k < s.n; k++)
+            if (r[s.a + k] != s.b[k]) return false;
+    return true;
+}
+
 // Load 16K of ROM from bytes (48K model).  Does not reset.
 void zx_load_rom(ZX* z, const uint8_t* data, int len) {
     if (len > 0x4000) len = 0x4000;
     memcpy(z->mem, data, len);
     memcpy(z->rom[1], data, len);
+    z->basic_slot = sinclair_basic(z->rom[1]) ? -2 : NO_BASIC;
 }
 
 // Become a 128K (Spectrum 128, "toastrack" timings) with these two ROMs, and
@@ -944,7 +967,7 @@ void zx_make_128(ZX* z, const uint8_t* rom0, const uint8_t* rom1) {
     memset(z->bank, 0, sizeof z->bank);
     const int start[4] = {-1, 5, 2, 0};
     memcpy(z->slot, start, sizeof start);
-    z->basic_slot = -2;
+    z->basic_slot = sinclair_basic(z->rom[1]) ? -2 : NO_BASIC;
     z->rom_sel = 0;
     power_on(*z);
 }
@@ -967,7 +990,7 @@ void zx_make_plus2a(ZX* z, const uint8_t* r0, const uint8_t* r1, const uint8_t* 
     memset(z->bank, 0, sizeof z->bank);
     const int start[4] = {-1, 5, 2, 0};
     memcpy(z->slot, start, sizeof start);
-    z->basic_slot = -4;
+    z->basic_slot = sinclair_basic(z->rom[3]) ? -4 : NO_BASIC;
     z->rom_sel = 0;
     power_on(*z);
 }
