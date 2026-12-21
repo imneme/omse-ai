@@ -97,6 +97,35 @@ def plus3_roms(paths=None):
         return [rom_bytes(f'plus2a-{k}') for k in range(4)]
 
 
+def decode_pulses(pulses):
+    """Pulse lengths in T-states, as a cassette recorder hears them, read as TAP bytes: each block a pilot of
+    256 or more pulses near 2168 T, two shorter sync pulses, then a bit to each pair (855 T a pulse for a 0,
+    1710 for a 1, most significant first), up to a pulse too long or too short to be a bit."""
+    out, i, n = bytearray(), 0, len(pulses)
+    while i < n:
+        run = 0
+        while i < n and 1800 <= pulses[i] <= 2600:
+            run += 1
+            i += 1
+        if run < 256:
+            i += 1 if run == 0 else 0
+            continue
+        if i + 2 > n or not (400 <= pulses[i] <= 1000 and 400 <= pulses[i + 1] <= 1100):
+            continue
+        i += 2
+        data, byte, nbits = bytearray(), 0, 0
+        while i + 1 < n and 1200 <= pulses[i] + pulses[i + 1] <= 4200:
+            byte = (byte << 1) | (pulses[i] + pulses[i + 1] > 2565)
+            nbits += 1
+            i += 2
+            if nbits == 8:
+                data.append(byte)
+                byte, nbits = 0, 0
+        if data:
+            out += len(data).to_bytes(2, 'little') + data
+    return bytes(out)
+
+
 def rom_bytes(which='48', path=None):
     """The 16K of one ROM ('48', '128-0' or '128-1'), checked.  `path` overrides
     where it's read from.  Raises ROMError with directions if it's missing or
@@ -197,7 +226,9 @@ def _load_lib():
         'zx_ay_samples_clear': ([P], None), 'zx_ay_log_len': ([P], I),
         'zx_ay_log_get': ([P, ctypes.POINTER(ctypes.c_uint64)], None), 'zx_ay_log_clear': ([P], None), 'zx_tstates': ([P], U64), 'zx_border': ([P], I),
         'zx_regs': ([P, ctypes.POINTER(ctypes.c_uint16)], None),
-        'zx_tape_insert': ([P, ctypes.c_char_p, I], None), 'zx_tape_pos': ([P], I), 'zx_tape_len': ([P], I),
+        'zx_tape_insert': ([P, ctypes.c_char_p, I], None), 'zx_tape_play': ([P, I], None), 'zx_tape_playing': ([P], I),
+        'zx_tape_record': ([P, I], None), 'zx_mic_len': ([P], I), 'zx_mic_get': ([P, ctypes.c_void_p], None),
+        'zx_mic_clear': ([P], None), 'zx_tape_pos': ([P], I), 'zx_tape_len': ([P], I),
         'zx_tape_out_len': ([P], I), 'zx_tape_out_get': ([P, U8P], None), 'zx_tape_out_clear': ([P], None),
         'zx_loads': ([P], I), 'zx_saves': ([P], I),
         'zx_log_audio': ([P, I], None), 'zx_audio_len': ([P], I),
@@ -667,6 +698,34 @@ class Speccy:
         self.insert_tape(tap)
         self.type(command + '\n')
         return self.wait_ready(max_frames=50 * 10)
+
+    def play_tape(self, tap=None):
+        """Play the deck's tape (or insert `tap` first) as a signal: each block as the ROM's own SAVE makes it,
+        on EAR (port FE bit 6), from where the deck is. For a loader that reads the tape itself: a ROM of your
+        own, a game's loader, or the ROM's LOAD with tape_traps(False)."""
+        if tap is not None:
+            self.insert_tape(tap)
+        self.lib.zx_tape_play(self.z, 1)
+
+    def tape_playing(self):
+        return bool(self.lib.zx_tape_playing(self.z))
+
+    def stop_tape(self):
+        self.lib.zx_tape_play(self.z, 0)
+
+    def record_tape(self, on=True, clear=True):
+        """Record MIC (port FE bit 3), as a cassette recorder would, for recorded_tape() to read back."""
+        if clear:
+            self.lib.zx_mic_clear(self.z)
+        self.lib.zx_tape_record(self.z, 1 if on else 0)
+
+    def recorded_tape(self):
+        """What was sent to MIC while recording, read back as a TAP: blocks in the ROM's timings (a pilot of at
+        least 256 pulses near 2168 T, two sync pulses, then a bit to each pair of pulses)."""
+        n = self.lib.zx_mic_len(self.z)
+        buf = (ctypes.c_uint64 * max(n, 1))()
+        self.lib.zx_mic_get(self.z, buf)
+        return decode_pulses([buf[i + 1] - buf[i] for i in range(n - 1)])
 
     def saved_tape(self, clear=False):
         n = self.lib.zx_tape_out_len(self.z)

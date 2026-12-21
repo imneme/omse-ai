@@ -138,6 +138,14 @@ struct ZX {
     size_t tape_pos = 0;
     std::vector<uint8_t> tape_out;   // TAP bytes produced by SAVE
     uint32_t loads = 0, saves = 0;
+    // the tape as a signal (zx_tape_play): the deck's blocks as the ROM's own pulses, on EAR (port FE bit 6)
+    bool tape_playing = false, tape_level = false;
+    uint64_t tape_edge_t = 0;              // when the level next turns over
+    std::vector<uint32_t> tape_pulses;     // each pulse's length in T-states (the quiet after a block: one long one)
+    size_t tape_pulse_i = 0;
+    // MIC (port FE bit 3) as a signal: the T-state of every change, while recording (zx_tape_record)
+    bool mic = false, log_mic = false;
+    std::vector<uint64_t> mic_edges;
 
     bool log_audio = false;
     std::vector<uint64_t> ear_edges; // T-state of every beeper toggle
@@ -489,14 +497,50 @@ static uint8_t spi_gap_access(ZX& z, uint8_t mosi, bool rd) {
 
 static uint8_t floating_bus(ZX& z, uint16_t addr);
 
+// The tape as a signal: each block from tape_pos on, as the ROM's SA-BYTES makes it: a pilot of 2168-T
+// pulses (8063 before a header, 3223 before data), sync pulses of 667 and 735 T, then two pulses a bit, most
+// significant first, 855 T for a 0 and 1710 for a 1; a second's quiet after each block. The EAR line turns
+// over at the end of each pulse. tape_advance brings it up to now, and runs only when port FE is read.
+static void tape_pulses_build(ZX& z) {
+    z.tape_pulses.clear();
+    size_t p = z.tape_pos;
+    while (p + 2 <= z.tape.size()) {
+        size_t n = z.tape[p] | (z.tape[p + 1] << 8);
+        p += 2;
+        if (n == 0 || p + n > z.tape.size()) break;
+        const int pilot = z.tape[p] < 0x80 ? 8063 : 3223;
+        for (int i = 0; i < pilot; i++) z.tape_pulses.push_back(2168);
+        z.tape_pulses.push_back(667);
+        z.tape_pulses.push_back(735);
+        for (size_t i = 0; i < n; i++) {
+            for (int k = 7; k >= 0; k--) {
+                const uint32_t t = (z.tape[p + i] >> k) & 1 ? 1710 : 855;
+                z.tape_pulses.push_back(t);
+                z.tape_pulses.push_back(t);
+            }
+        }
+        z.tape_pulses.push_back(3500000);
+        p += n;
+    }
+}
+
+static void tape_advance(ZX& z) {
+    while (z.tape_playing && z.t >= z.tape_edge_t) {
+        z.tape_level = !z.tape_level;
+        if (z.tape_pulse_i < z.tape_pulses.size()) z.tape_edge_t += z.tape_pulses[z.tape_pulse_i++];
+        else z.tape_playing = false;
+    }
+}
+
 static uint8_t io_read_dev(ZX& z, uint16_t addr) {
-    if ((addr & 1) == 0) {  // ULA: keyboard (+ EAR on bit 6)
+    if ((addr & 1) == 0) {  // ULA: keyboard (+ EAR on bit 6: the tape while one plays, else the speaker's echo)
         uint8_t v = 0xBF;
         uint8_t rows = ~(addr >> 8);
         for (int r = 0; r < 8; r++) {
             if (rows & (1 << r)) v &= z.keys[r];
         }
-        return v | (z.ear ? 0x40 : 0);
+        tape_advance(z);
+        return v | ((z.tape_playing ? z.tape_level : z.ear) ? 0x40 : 0);
     }
     // the AY answers only for a register it has: its upper four address bits select the chip (0000 on an 8912),
     // so with 16 or more selected nothing drives the bus (tests/test_ay_read.py)
@@ -532,6 +576,11 @@ static void io_write(ZX& z, uint16_t addr, uint8_t v) {
         if (e != z.ear) {
             z.ear = e;
             if (z.log_audio) z.ear_edges.push_back(z.t);
+        }
+        bool m = v & 0x08;
+        if (m != z.mic) {
+            z.mic = m;
+            if (z.log_mic) z.mic_edges.push_back(z.t);
         }
     }
     if (z.model == 128) {
@@ -1210,7 +1259,29 @@ void zx_regs(ZX* z, uint16_t* out) {
 void zx_tape_insert(ZX* z, const uint8_t* data, int len) {
     z->tape.assign(data, data + len);
     z->tape_pos = 0;
+    z->tape_playing = false;
 }
+
+// The deck's tape as a signal on EAR, from tape_pos on (1), or stopped (0)
+void zx_tape_play(ZX* z, int on) {
+    z->tape_playing = false;
+    if (!on) return;
+    tape_pulses_build(*z);
+    z->tape_pulse_i = 0;
+    z->tape_level = false;
+    if (z->tape_pulses.empty()) return;
+    z->tape_playing = true;
+    z->tape_edge_t = z->t + z->tape_pulses[z->tape_pulse_i++];
+}
+int zx_tape_playing(ZX* z) { tape_advance(*z); return z->tape_playing; }
+
+// MIC recorded: every change of port FE bit 3, and when
+void zx_tape_record(ZX* z, int on) { z->log_mic = on; }
+int zx_mic_len(ZX* z) { return (int)z->mic_edges.size(); }
+void zx_mic_get(ZX* z, uint64_t* out) {
+    memcpy(out, z->mic_edges.data(), z->mic_edges.size() * sizeof(uint64_t));
+}
+void zx_mic_clear(ZX* z) { z->mic_edges.clear(); }
 int zx_tape_pos(ZX* z) { return (int)z->tape_pos; }
 int zx_tape_len(ZX* z) { return (int)z->tape.size(); }
 int zx_tape_out_len(ZX* z) { return (int)z->tape_out.size(); }

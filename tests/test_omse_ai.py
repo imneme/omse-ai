@@ -148,6 +148,46 @@ class TestTapesAndSnapshots(unittest.TestCase):
         zx2.run(20)
         self.assertIn('round trip', zx2.screen_text())
 
+    def _trap_tape(self):
+        zx = Speccy()
+        zx.type('10 PRINT "round trip"\n')
+        zx.type('SAVE "rt" LINE 10\n')
+        zx.wait_ready(200)
+        zx.keystroke('ENTER')
+        zx.wait_ready(200)
+        return zx.saved_tape()
+
+    def test_the_rom_loads_from_the_tape_as_a_signal(self):
+        # With the traps off, the ROM's own LD-BYTES reads the pulses play_tape puts on EAR.
+        tape = self._trap_tape()
+        zx = Speccy()
+        zx.tape_traps(False)
+        zx.type('LOAD ""\n', verify=False)
+        zx.run(20)
+        zx.play_tape(tape)
+        for _ in range(150):
+            zx.run(10)
+            if 'round trip' in zx.screen_text():
+                break
+        self.assertIn('Program: rt', zx.screen_text())
+        self.assertIn('round trip', zx.screen_text())
+
+    def test_the_rom_saves_to_mic_as_the_deck_does(self):
+        # With the traps off, the ROM's own SA-BYTES wiggles MIC; read back, it's the trap's TAP byte for byte.
+        tape = self._trap_tape()
+        zx = Speccy()
+        zx.tape_traps(False)
+        zx.record_tape()
+        zx.type('10 PRINT "round trip"\n')
+        zx.type('SAVE "rt" LINE 10\n', verify=False)
+        zx.run(50)
+        zx.keystroke('ENTER')
+        for _ in range(150):
+            zx.run(10)
+            if '0 OK' in zx.screen_text():
+                break
+        self.assertEqual(zx.recorded_tape(), tape)
+
     def test_a_reloaded_program_finishes_the_same(self):
         # Sync on the program, not the frame count: both machines are compared
         # when the program reaches its PAUSE 0. This checks memory and registers
