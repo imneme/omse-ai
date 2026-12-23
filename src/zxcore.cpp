@@ -688,6 +688,12 @@ static void trap_sa_bytes(ZX& z) {
     }
     z.tape_out.push_back(sum);
     z.saves++;
+    // The ROM goes home through SA/LD-RET (053Fh), which puts the border back and turns
+    // interrupts on. (LOAD's trap comes after the ROM has stacked that, so it still does.)
+    // Its BREAK test is left out: a real save takes seconds, and this one none, so the
+    // key that answered "press any key" may still be down.
+    io_write(z, 0x00FE, (z.mem[0x5C48] >> 3) & 7);
+    c.iff1 = c.iff2 = true;
 }
 
 static inline void redirect(ZX& z, uint16_t pc) {

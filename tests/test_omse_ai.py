@@ -157,6 +157,26 @@ class TestTapesAndSnapshots(unittest.TestCase):
         zx.wait_ready(200)
         return zx.saved_tape()
 
+    def test_a_save_leaves_the_way_the_rom_does(self):
+        # SA-BYTES goes home through SA/LD-RET (053Fh), which puts the border back and turns interrupts on. A
+        # program that saves with them off and then HALTs is relying on that (Holly's find). SPACE is held down
+        # through the SAVE, as it may be by whoever pressed it for "press any key": a save that takes no time
+        # mustn't call that BREAK. LOAD's way out is checked too.
+        for name, call, tape in (('SAVE', 0x04C2, b''), ('LOAD', 0x0556, bytes([4, 0, 0xFF, 1, 2, 0xFF ^ 1 ^ 2]))):
+            zx = Speccy()
+            zx.poke(0x5C48, 0x20)                                  # BORDCR: a green border to go back to
+            if tape:
+                zx.insert_tape(tape)
+            zx.write(0x8000, bytes([0x06, 20, 0x76, 0x10, 0xFD,                                 # 20 frames to press it in
+                                    0xF3, 0xDD, 0x21, 0, 0x90, 0x11, 2, 0, 0x3E, 0xFF, 0x37,    # DI; IX; DE = 2; A; SCF
+                                    0xCD, call & 0xFF, call >> 8, 0x76, 0x3E, 0x2A, 0x32, 0, 0xA0, 0x18, 0xFE]))
+            zx.type('RANDOMIZE USR 32768\n')
+            if name == 'SAVE':
+                zx.press('SPACE')
+            zx.run(40)
+            self.assertEqual(zx.read(0xA000, 1), b'\x2A', f'the HALT after a {name} never ended')
+            self.assertEqual(zx.border, 4, name)
+
     def test_the_rom_loads_from_the_tape_as_a_signal(self):
         # With the traps off, the ROM's own LD-BYTES reads the pulses play_tape puts on EAR.
         tape = self._trap_tape()
