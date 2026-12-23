@@ -111,6 +111,7 @@ curl -fLO "$base/48.rom" && curl -fLO "$base/128-0.rom" && curl -fLO "$base/128-
 | `tools/mkfat.py` | SD-card images for the divMMC: FAT16 or FAT32 from a folder, and reading them back |
 | `tools/p3dsk.py` | +3 disk images: DSK and EDSK, +3DOS's files and headers, bootstraps, made and read without the emulator |
 | `docs/contention.md` | contention and the floating bus: the rule, its sources, how it's tested, and what's finessed |
+| `docs/snow.md` | the ULA's snow: the rule, its sources, how it's tested, and what isn't settled |
 | `docs/divmmc.md` | the divMMC: how to drive it, the hardware it's held to, with sources, and its limits |
 | `docs/plus2a.md`, `docs/plus3.md` | the +2A and the +3: what each is, its controller and disks, with sources |
 | `src/z80.h`, `src/ay38910.h` | the Z80 and AY-3-8912 cores from Andre Weissflog's [chips](https://github.com/floooh/chips) |

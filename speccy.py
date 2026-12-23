@@ -259,6 +259,7 @@ def _load_lib():
         'zx_ulaplus_state': ([P, ctypes.POINTER(ctypes.c_int)], None),
         'zx_ulaplus_palette': ([P, ctypes.POINTER(ctypes.c_uint8), I], None),
         'zx_floating_bus': ([P, I], None), 'zx_contention': ([P, I], None), 'zx_contention_on': ([P], I), 'zx_stalled': ([P], U64),
+        'zx_snow': ([P, I], None), 'zx_snowed': ([P], U64),
     }
     for name, (args, res) in sigs.items():
         f = getattr(lib, name)
@@ -801,6 +802,22 @@ class Speccy:
     def stalled(self):
         """T-states the ULA has held the CPU since power-on."""
         return self.lib.zx_stalled(self.z)
+
+    def snow(self, on=True):
+        """The ULA's snow, as a real 48K or 128 has it: on by default. While the
+        I register points at contended memory (4000-7FFF, and on a 128 the odd
+        banks at C000), some opcode fetches make the ULA read the wrong bytes of
+        the screen. Only the picture is wrong, never the memory. docs/snow.md
+        has the rule and its sources. Never on a +2A, nor with timex() or
+        ulaplus() on."""
+        self.lib.zx_snow(self.z, 1 if on else 0)
+
+    @property
+    def snowed(self):
+        """How many times the picture has been spoiled since power-on. Anything but
+        0 means I points at contended memory: a real 48K or 128 snows there, and
+        some 128s hang."""
+        return self.lib.zx_snowed(self.z)
 
     # -- divMMC and its SD card ------------------------------------------------
     def fit_divmmc(self, eeprom=None, card=None, writable=False, ram_kb=128, write_protect=True,

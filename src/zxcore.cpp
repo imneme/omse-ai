@@ -174,6 +174,15 @@ struct ZX {
     bool prev_mreq = false, prev_io = false;
     int io_phase = 0;
     uint64_t stalled = 0;     // T-states the ULA has held the CPU, since power-on
+
+    // snow (docs/snow.md): the pair of columns a refresh has just spoiled, until the beam draws it
+    enum Snow : uint8_t { CLEAR, SNOWED, DOUBLED };
+    bool snow = true;
+    Snow snow_kind = CLEAR;
+    int snow_sl = 0, snow_sc = 0;           // its screen line, and the column that's drawn wrong
+    uint8_t snow_r = 0;                     // R's low seven bits, in place of the address's own
+    const uint8_t* snow_from = nullptr;     // the 16K they're read from
+    uint64_t snowed = 0;                    // how many, since power-on
     bool nmi = false;         // an NMI requested: one tick of the NMI pin
 
     // the +3's floppy disk controller (or a +2A's, fitted): upd765.h
@@ -426,6 +435,15 @@ static void draw8_ext(ZX& z, uint8_t* dst, uint8_t* wide, int sl, int sc) {
     }
 }
 
+// Snow (docs/snow.md): bitmap and attribute both come from the wrong place: the right
+// address with R in its low seven bits, or, doubled, the column before's.
+static inline void snow_fetch(ZX& z, int sl, uint8_t& bits, uint8_t& attr) {
+    const uint16_t low = z.snow_kind == ZX::SNOWED ? z.snow_r : ((sl & 0x18) << 2) | (z.snow_sc - 1);
+    bits = z.snow_from[((sl & 0xC0) << 5) | ((sl & 0x07) << 8) | ((sl & 0x20) << 2) | low];
+    attr = z.snow_from[0x1800 | ((sl & 0xE0) << 2) | low];
+    z.snow_kind = ZX::CLEAR;
+}
+
 static void draw8(ZX& z) {
     const int row = z.line - fb_first_line(z);
     const int col = z.cyc >> 2;
@@ -438,6 +456,7 @@ static void draw8(ZX& z) {
         uint16_t off = ((sl & 0xC0) << 5) | ((sl & 0x07) << 8) | ((sl & 0x38) << 2) | sc;
         uint8_t bits = scr[off];
         uint8_t attr = scr[0x1800 + (sl >> 3) * 32 + sc];
+        if (z.snow_kind != ZX::CLEAR && sl == z.snow_sl && sc == z.snow_sc) snow_fetch(z, sl, bits, attr);
         uint8_t bright = (attr & 0x40) ? 8 : 0;
         uint8_t ink = (attr & 7) | bright;
         uint8_t paper = ((attr >> 3) & 7) | bright;
@@ -804,6 +823,37 @@ static inline bool contend_check(ZX& z, uint64_t p) {
     return check;
 }
 
+// Snow. The refresh at the end of an opcode fetch puts IR on the address bus, and the
+// ULA doesn't hold it off as it would an access, so when I points at contended memory
+// it can land on the ULA's own reads. The CPU is at the fetch's T3 here, and what counts
+// is where T4 falls in the ULA's eight T-states (docs/snow.md has the rule and sources):
+//   the third (a hold of 4 there): the first column of the pair is read with R's low
+//     seven bits in place of its address's: snow;
+//   the fifth (a hold of 2): the second column is read with the first's: a double.
+// Either is settled before the beam draws the column (T4 is never held, and the 48K draws
+// each column at positions 1 and 5, the 128 at 3 and 7). An IN never sees one: the bytes
+// are on the bus one and two T-states after T4, and an IN samples it at least four after.
+static __attribute__((noinline)) void refresh_snow(ZX& z, uint16_t ir) {
+    if (!z.snow || z.model == 3 || z.timex || z.ulaplus) return;
+    const int t = frame_t(z) + 1, hold = contend_delay_at(z, t);
+    if (hold != 4 && hold != 2) return;
+    const int u = t - z.cont_start, pair = (u % z.t_line >> 3) * 2;
+    z.snow_sl = u / z.t_line;
+    z.snowed++;
+    z.snow_from = z.scr;
+    if (hold == 4) {
+        z.snow_kind = ZX::SNOWED;
+        z.snow_sc = pair;
+        z.snow_r = ir & 0x7F;
+        // on a 128 the bank comes half from the CPU's address and half from the ULA's:
+        // 1 or 5 by where I points, or 3 or 7 while the shadow screen's showing
+        if (z.model == 128) z.snow_from = bank_ptr(z, (z.slot[ir >> 14] & 5) | (z.screen7 ? 2 : 0));
+    } else {
+        z.snow_kind = ZX::DOUBLED;
+        z.snow_sc = pair + 1;
+    }
+}
+
 static inline void tick(ZX& z) {
     if (z.nmi) {                            // one tick of the NMI pin: the core takes the edge
         z.pins = z80_tick(&z.cpu, z.pins | Z80_NMI) & ~Z80_NMI;
@@ -819,6 +869,8 @@ static inline void tick(ZX& z) {
             z.stalled++;
         }
     }
+
+    if ((z.pins & Z80_RFSH) && contended(z, Z80_GET_ADDR(z.pins))) refresh_snow(z, Z80_GET_ADDR(z.pins));
 
     beam(z);
 
@@ -914,6 +966,7 @@ static inline void tick(ZX& z) {
 static void render_static(ZX& z) {
     int line = z.line, cyc = z.cyc;
     int first = fb_first_line(z);
+    z.snow_kind = ZX::CLEAR;
     for (z.line = first; z.line < first + FB_H; z.line++) {
         for (z.cyc = 0; z.cyc < COLUMNS * 4; z.cyc += 4) draw8(z);
     }
@@ -941,6 +994,7 @@ static void power_on(ZX& z) {
     z.cyc = 0;
     z.flash_count = FLASH_FRAMES;
     z.flash_inv = false;
+    z.snow_kind = ZX::CLEAR;
     memset(z.fb, 7, sizeof z.fb);
     memset(z.fbw, 7, sizeof z.fbw);
     z.portff = 0;
@@ -1407,6 +1461,7 @@ int zx_spi_early_at(ZX* z, int k) { return k < 4096 ? (z->spi_early_pc[k] << 8) 
 // the ULA has held the CPU since power-on.
 void zx_contention(ZX* z, int on) { z->contention = on != 0; }
 void zx_floating_bus(ZX* z, int on) { z->floating = on != 0; }
+void zx_snow(ZX* z, int on) { z->snow = on != 0; z->snow_kind = ZX::CLEAR; }
 // The Timex video modes, off by default (as every Sinclair machine). Off, port FF is the floating bus's alone and
 // nothing changes; on, writes to it set the mode, and fbw holds the picture at two samples a pixel.
 void zx_timex(ZX* z, int on) { z->timex = on != 0; if (!z->timex) z->portff = 0; }
@@ -1424,6 +1479,7 @@ void zx_ulaplus_state(ZX* z, int* out) { out[0] = z->ulap_en; out[1] = z->ulap_m
 void zx_ulaplus_palette(ZX* z, uint8_t* out, int frame) { memcpy(out, frame ? z->ulap_frame : z->ulap_pal, 64); }
 int zx_contention_on(ZX* z) { return z->contention; }
 uint64_t zx_stalled(ZX* z) { return z->stalled; }
+uint64_t zx_snowed(ZX* z) { return z->snowed; }
 
 int zx_text_len(ZX* z) { return (int)z->text.size(); }
 void zx_text_get(ZX* z, uint8_t* out) { memcpy(out, z->text.data(), z->text.size()); }
