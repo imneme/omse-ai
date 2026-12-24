@@ -78,5 +78,56 @@ class FastBoot(NextCase):
                                                         '(boot.c:548-573)')
 
 
+@needs_next
+class AHardReset(NextCase):
+    """The reset button held down (or F1): the FPGA and the firmware start again, over whatever was going on."""
+
+    def used(self):
+        zx = fast()
+        zx.run_frames(120)
+        zx.sram[0x0100] ^= 0xFF                         # its ROM 0 spoiled, as nothing but config mode could
+        zx.sram[0x40000 + 0x12345] = 0x5A               # and something left in RAM
+        for r, v in ((0x07, 3), (0x82, 0), (0x83, 0), (0x68, 0x80), (0x15, 0x01), (0x14, 0x55)):
+            zx.nr_write(r, v)
+        return zx
+
+    def test_it_comes_up_as_it_first_did(self):
+        new, zx = fast(), self.used()
+        self.assertNotEqual(zx.sram[0x0100], new.sram[0x0100])
+        zx.reset(hard=True)
+        self.assertEqual(zx.regs()['pc'], 0)
+        self.assertEqual(bytes(zx.sram[:0x18000]), bytes(new.sram[:0x18000]), 'its ROMs, loaded again')
+        self.assertEqual(zx.sram[0x40000 + 0x12345], 0x5A, 'RAM keeps what it had')
+        beam = {0x1E, 0x1F}                             # (the line the beam is on)
+        for z in (new, zx):
+            park(z)
+            z.run_frames(1)
+        self.assertEqual({r: zx.nr_peek(r) for r in range(256) if r not in beam},
+                         {r: new.nr_peek(r) for r in range(256) if r not in beam})
+        self.assertEqual(self.palettes(zx), self.palettes(new))
+        self.assertGreater(len(set(self.palettes(new))), 200)
+
+    def palettes(self, zx):
+        out = []
+        for which in range(8):                          # ULA, Layer 2, sprites, tilemap, two of each
+            zx.nr_write(0x43, which << 4)
+            for i in range(256):
+                zx.nr_write(0x40, i)
+                out.append((which, zx.nr_read(0x41), zx.nr_read(0x44)))
+        return out
+
+    def test_a_soft_one_leaves_the_roms_alone(self):
+        zx = self.used()
+        spoiled = zx.sram[0x0100]
+        zx.reset()
+        self.assertEqual((zx.regs()['pc'], zx.sram[0x0100]), (0, spoiled))
+
+    def test_a_bare_machine_is_left_at_power_on(self):
+        zx = Next(timing='p3')
+        zx.reset(hard=True)
+        zx.nr_write(0x03, 0x02)                         # taken only in config mode
+        self.assertEqual(zx.nr_read(0x03) & 0x07, 0x02)
+
+
 if __name__ == '__main__':
     unittest.main()

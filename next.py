@@ -223,10 +223,10 @@ class Next:
             self._loader_palette()
             self.nr_write(0x43, 0x00)                  # (the soft reset would clear it; keep the power-on registers)
             self.nr_write(0x40, 0x00)
+        self._firmware = None                          # (what the fast boot loads and writes: kept for a hard reset)
         if boot == 'fast':
-            self._fast_boot(d, mode, rom, div_rom, mf_rom, regs, st)
-            if speed:
-                self.nr_write(0x07, speed & 3)
+            self._firmware = self._read_firmware(d, mode, rom, div_rom, mf_rom, st), regs, mode, speed & 3
+            self._fast_boot()
         if rtc is not False:                           # the RTC, set as the machine starts (§9.1 (18) j)
             self.i2c_rtc(None if rtc == 'host' else rtc)
 
@@ -247,7 +247,9 @@ class Next:
             for c in range(256):
                 self.nr_write(0x41, c)
 
-    def _fast_boot(self, d, mode, rom, div_rom, mf_rom, regs, st):
+    def _read_firmware(self, d, mode, rom, div_rom, mf_rom, st):
+        """The ROM images load_roms (boot.c 86-176) puts in the SRAM, from the folder d: [(address, bytes)]."""
+        images = []
         def load(name, page16, blocks, blocklen):     # through NR 0x04's window in the firmware; straight in here
             path = _ci(d, name)
             if not path:
@@ -257,20 +259,28 @@ class Next:
                 chunk = data[b * blocklen:(b + 1) * blocklen]
                 if len(chunk) != blocklen:
                     raise ValueError(f'{name} is too short for {blocks} block(s) of {blocklen}')
-                self.sram[(page16 + b) * 16384:(page16 + b) * 16384 + blocklen] = chunk
+                images.append(((page16 + b) * 16384, chunk))
+        if st['divmmc']:                               # divMMC 8K to 16K page 4, the multiface 8K to page 5, the
+            load(div_rom or 'esxmmc.bin', 4, 1, 8192)  # ROM to pages 0-3
+        if st['mf']:
+            load(mf_rom or {0: 'mf1.rom', 1: 'mf128.rom', 2: 'mf3.rom', 3: 'mf128.rom'}[mode], 5, 1, 8192)
+        load(rom, 0, {0: 1, 2: 4}.get(mode, 2), 16384)
+        return images
+
+    def _fast_boot(self):
+        images, regs, mode, speed = self._firmware
         self._loader_palette()                         # the boot ROM's loader runs first (§9.1 (13))
         self.nr_write(0x07, 3)                         # the firmware's start: 28 MHz, NR 0x06 = 0xA0, the boot ROM off
         self.nr_write(0x06, 0xA0)                      # (boot.c 445-460; NR 0x03 = 0 stays in config mode)
         self.nr_write(0x03, 0x00)
-        if st['divmmc']:                               # load_roms (boot.c 86-176): divMMC 8K to 16K page 4,
-            load(div_rom or 'esxmmc.bin', 4, 1, 8192)  # the multiface 8K to page 5, the ROM to pages 0-3
-        if st['mf']:
-            load(mf_rom or {0: 'mf1.rom', 1: 'mf128.rom', 2: 'mf3.rom', 3: 'mf128.rom'}[mode], 5, 1, 8192)
-        load(rom, 0, {0: 1, 2: 4}.get(mode, 2), 16384)
+        for at, chunk in images:
+            self.sram[at:at + len(chunk)] = chunk
         for reg, v in regs:                            # init_registers (boot.c 279-407)
             self.nr_write(reg, v)
         self.nr_write(0x03, 0x80 | (mode + 1) << 4 | (mode + 1))   # the handover (boot.c 581-598)
         self.nr_write(0x02, 0x01)
+        if speed:
+            self.nr_write(0x07, speed)
 
     def __del__(self):
         if getattr(self, 'z', None):
@@ -278,7 +288,12 @@ class Next:
             self.z = None
 
     def reset(self, hard=False):
+        """The reset button. A short press, or F4: the soft reset, back to the start of the ROM. hard=True is a long one,
+        or F1: the FPGA loads again, and RAM keeps what it had. On a machine made with boot='fast' the firmware's work
+        is done again too, so it comes up as it first did; a bare one is left as at power-on, in config mode."""
         self.lib.zxn_reset(self.z, 1 if hard else 0)
+        if hard and self._firmware:
+            self._fast_boot()
 
     def contention(self, on=True):
         """Contention is on, as the hardware is; off is for comparisons only."""

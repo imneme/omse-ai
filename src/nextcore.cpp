@@ -1052,7 +1052,7 @@ void do_reset(ZXN& z, bool hard) {
         memcpy(z.clip, C, sizeof C);
         memset(z.clip_idx, 0, sizeof z.clip_idx);
     }
-    z.pal_idx = 0;                                                    // (zxnext:4938-4948)
+    z.pal_idx = z.pal_stored = 0;                                     // (zxnext:4938-4948)
     z.pal_sub = false;
     z.cvc_off = 0;                                                    // NR 0x64 resets to 0 (zxnext:4963)
     z.porte3 = 0;                                                     // (zxnext:4114-4117; divmmc:107-140)
