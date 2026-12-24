@@ -15,7 +15,7 @@ endif
 SRCS := $(wildcard src/*.cpp src/*.h src/*.inc)
 
 $(LIB): $(SRCS)
-	@mkdir -p lib
+	@mkdir -p lib && rm -f lib/quick
 	$(CXX) $(CXXFLAGS) $(SHARED) -o $@ src/zxcore.cpp src/nextcore.cpp
 
 # A quicker build of the same source, for a Next in real time (docs/next/quick.md): clang compiles it once to watch
@@ -30,6 +30,7 @@ quick: $(SRCS)
 	$(PROFDATA) merge -o lib/train.profdata lib/train.profraw
 	$(CXX) $(CXXFLAGS) -fprofile-instr-use=lib/train.profdata $(SHARED) -o $(LIB) src/zxcore.cpp src/nextcore.cpp
 	rm -f lib/train.profraw lib/train.profdata
+	touch lib/quick
 
 test: $(LIB)
 	./tests/run.sh
