@@ -84,6 +84,32 @@ inline bool p3_window(const ZXN& z) {
 // One rising CPU edge for the DMA and the bus, from the values before it. before: the bus in the last T-state;
 // wait_next, p3w: the 28 MHz read wait and the +3 WAIT cpu_edge computes for the CPU, for the falling edge after
 // this one. Returns true if the DMA has the bus for the T-state this edge begins (BUSAK after the edge).
+// no device pending or in service
+inline bool im2_quiet(const ZXN& z) {
+    static_assert(sizeof z.im2_state == 14);
+    uint64_t a, b;
+    memcpy(&a, z.im2_state, 8);
+    memcpy(&b, (const uint8_t*)z.im2_state + 6, 8);
+    return !(a | b);
+}
+// Nothing asked for, pending, strobing or in service: dma_edge could only do what dma_sleeps does
+inline bool dma_asleep(const ZXN& z) {
+    const DmaBus& b = z.db;
+    const NextDma& d = b.dma;
+    return d.s.seq == NextDma::IDLE && d.s.busreq_n && !d.wr_pending && d.act == NextDma::NONE && !b.busreq_s && !b.busak &&
+           !b.strobe && !b.delay && !d.s.rd && !d.s.wr && im2_quiet(z);
+}
+inline void dma_sleeps(ZXN& z, uint64_t before, bool wait_next, bool p3w) {   // (and no NMI: the caller's looked)
+    DmaBus& b = z.db;
+    NextDma& d = b.dma;
+    b.owned_before = b.strobe_before = false;
+    b.mreq_before = d.s.mreq;
+    b.a_before = d.s.a;
+    d.s.timer = (uint16_t)((d.s.timer + (8 >> z.speed_eff)) & 0x3FFF);
+    d.s.one = false;
+    b.wait_n_s = !(wait_next || p3w) && (z.spi_state == 16 || z.spi_last_d);
+    im2c_edge(b, before);
+}
 bool dma_edge(ZXN& z, uint64_t before, bool wait_next, bool p3w) {
     DmaBus& b = z.db;
     NextDma& d = b.dma;

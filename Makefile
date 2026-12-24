@@ -18,10 +18,23 @@ $(LIB): $(SRCS)
 	@mkdir -p lib
 	$(CXX) $(CXXFLAGS) $(SHARED) -o $@ src/zxcore.cpp src/nextcore.cpp
 
+# A quicker build of the same source, for a Next in real time (docs/next/quick.md): clang compiles it once to watch
+# itself work (tools/train.py), and again knowing which way each question usually goes. Clang only. Nothing else about
+# it differs; `make -B` goes back to the plain one.
+PROFDATA ?= $(shell xcrun -f llvm-profdata 2>/dev/null || echo llvm-profdata)
+PYTHON ?= python3
+quick: $(SRCS)
+	@mkdir -p lib
+	$(CXX) $(CXXFLAGS) -fprofile-instr-generate $(SHARED) -o $(LIB) src/zxcore.cpp src/nextcore.cpp
+	LLVM_PROFILE_FILE=lib/train.profraw $(PYTHON) tools/train.py
+	$(PROFDATA) merge -o lib/train.profdata lib/train.profraw
+	$(CXX) $(CXXFLAGS) -fprofile-instr-use=lib/train.profdata $(SHARED) -o $(LIB) src/zxcore.cpp src/nextcore.cpp
+	rm -f lib/train.profraw lib/train.profdata
+
 test: $(LIB)
 	./tests/run.sh
 
 clean:
 	rm -rf lib
 
-.PHONY: test clean
+.PHONY: test clean quick

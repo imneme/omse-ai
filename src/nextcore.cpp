@@ -150,24 +150,18 @@ struct ZXN {
     bool dm_pending = false;            // automap_held follows automap_hold once the fetch's MREQ has risen
     int snoop = 0;                      // im2_control.vhd's state: 0, 1 after ED, 2 after CB, 3 after DD/FD
     int im_mode = 0;                    // the IM mode it has seen (NR 0xC0 b2:1)
-    bool reti_seen = false;             // the snooper saw ED 4D, for the chain's next CPU edge
     uint16_t int_status = 0;            // each source's status (im2p:150-160), bit = source number
     uint16_t im2_req = 0;               // hardware IM2: pending until its service ends (im2p:162-176)
     uint8_t im2_state[14] = {0};        // im2_device.vhd: 0 idle, 1 requesting, 2 acknowledged, 3 in service
     uint8_t cop_ram[2048] = {0};        // the copper's 1K x 16 instructions, MSB at even byte addresses
     int cop_waddr = 0;                  // nr_copper_addr, 11 bits, the byte NR 0x60/0x63 write next
     uint8_t cop_stored = 0;             // nr_copper_data_stored, NR 0x63's even byte
-    int cop_mode = 0, cop_last = 0;     // NR 0x62 b7:6, and copper.vhd's last_state_s
     int cop_pc = 0;                     // copper_list_addr_s
-    bool cop_dout = false, cop_dout_d = false, cop_req = false;   // a MOVE's pulse, its edge, the arbitrated write
     uint16_t cop_data = 0;              // copper_data_o
     uint8_t cop_reg = 0, cop_val = 0;   // copper_nr_reg / copper_nr_dat
     uint8_t nmi_flags = 0;              // NR 0x02 b3 (multiface) and b2 (divMMC): software NMI requests
-    int nmi_cause = 0;                  // nmi_mf (1), nmi_divmmc (2): the NMI accepted, first come first served
-    int nmi_state = 0;                  // 0 idle, 1 waiting for the fetch from 0x0066, 2 held by its device, 3 end
     bool nmi_pending_mf = false, nmi_pending_dm = false;   // a button or NR 0x02 request this cycle
     bool mf_active = false, mf_invisible = true, mf_enable = false;   // multiface.vhd: nmi_active, invisible, mf_enable
-    bool mf_fetch66 = false;            // the fetch from 0x0066 that pages it in, while it lasts
     bool dm_button = false;             // divmmc.vhd's button_nmi
     uint16_t joy[2] = {0, 0};           // the joysticks: X Z Y START A C B U D L R in bits 10:0 (zxnext:3398-3400)
     uint8_t mouse_x = 0, mouse_y = 0;   // the Kempston mouse as the PS/2 side counts it (ps2_mouse.v:186-203)
@@ -175,7 +169,6 @@ struct ZXN {
     nserial::Uart uart[2];              // 0 the ESP's, 1 the Pi's (uart.vhd)
     int uart_sel = 0;                   // port 0x153B b6 (uart.vhd:262-279)
     uint16_t uart_req = 0;              // the UARTs' interrupt requests at the last tick (im2p's int_req_d)
-    bool serial_on = true;              // a UART may be busy: step them (one test a tick when they're idle)
     bool i2c_scl = true, i2c_sda = true;      // our open-drain outputs, 1 released (zxnext:3189-3211)
     bool bus_scl = true, bus_sda = true;      // the bus as all its drivers make it
     nserial::Rtc rtc;                   // the optional DS1307 at 0x68 (none by default, §9.1 (18))
@@ -185,14 +178,12 @@ struct ZXN {
     std::vector<uint8_t> bus_rom;       // a cartridge asserting ROMCS, 16K (8K mirrored); empty: none
     struct BusIo { uint16_t mask, value; uint8_t byte; };
     std::vector<BusIo> bus_io;          // static answers for reads the bus gets
-    bool bus_wait = false, bus_int = false, bus_nmi = false;   // held device lines, true asserted
-    int bus_wait_next = 0, bus_wait_left = 0;                  // bus_wait(n): n waits on the next bus cycle
-    bool bus_eff_en = false, bus_eff_dis_io = false, bus_eff_dis_mem = false;   // expbus_eff_* (zxnext:5705-5720)
+    bool bus_int = false;               // a held device line, true asserted (bus_wait and bus_nmi are with the quiet flags)
+    int bus_wait_next = 0;                                     // bus_wait(n): n waits on the next bus cycle
+    bool bus_eff_dis_io = false, bus_eff_dis_mem = false;   // expbus_eff_* (zxnext:5705-5720)
     bool bus_logging = false;
     std::vector<std::array<uint64_t, 4>> bus_log;
-    bool bus_inten = false, bus_int_q = false;   // top4's INT loop: o_zxn_bus_inten (1967), bus_int_n_i_q (752)
     bool bus_int_seen = false;          // bus_int_q as it stood before this tick's edge: what the CPU samples
-    bool bus_nmi_q = false, bus_nmi_db = false;   // top4: the NMI pin registered (753), then debounced (1931-1946)
     int bus_nmi_cnt = 0;                // asymmetrical_debounce's counter, to 8 enable pulses (9.362 ms each)
     uint8_t ay_reg[3][16] = {{0}};      // the AYs' register files (ym2149.vhd), chip 0 = AY_ID 11, 1 = 10, 2 = 01
     nextaudio::Audio audio;             // what makes the sound (next_audio.h)
@@ -225,15 +216,12 @@ struct ZXN {
     bool p3_mem = false;                // +3 timing: the last T-state began a contended memory cycle
     bool p3_waiting = false;            // +3 timing: the last T-state was a contention wait
     bool wait_next = false;             // a 28 MHz read wait for the next CPU clock
-    bool stackless_retn = false;        // z80_stackless_retn_en: the next RETN pops from NR C2h/C3h (zxnext:2031-2042)
     bool contention = true;             // on, as the hardware is (zxn_contention can turn it off, for comparisons)
 
     // the interrupt
     bool int_req = false;               // the ULA's registered pulse, seen at the next 7 MHz edge
-    bool int_low = false;
     int int_count = 0;
     int in_latch_dt = -1;               // during an IN's io_read: ticks on to the INT that a 253Bh read registers
-    int float_in = 0;                   // an IN the floating bus answers, at 3.5 MHz: 1 after its IORQ edge, 2 once
     uint16_t float_port = 0;            // z80.h's waiting step has run (it takes the byte on the next edge)
     uint64_t in_latch_at = 0;           // that tick, for NR 0x22 b7 (0: none)
     bool rd_open = false;               // a read below 28 MHz, served at T1, waiting for its T2 (ldpirx_mem)
@@ -243,7 +231,35 @@ struct ZXN {
     // logs and stops
     bool io_logging = false;
     std::vector<IoEvent> io_log;
-    bool stop_on = false, first_edge = false, hit = false;
+    // ---- the quiet flags. All zero almost always, and side by side so that one look can say so (quiet_edge, quiet_tick)
+    // instead of a question each, at every tick. Whoever adds to them: keep them together, zero meaning nothing to do.
+    // asked at a CPU edge:
+    alignas(8) bool stop_on = false;    // run_until_pc is waiting for an address
+    bool bus_wait = false;              // the expansion bus's WAIT, held (bus_lines)
+    bool bus_eff_en = false;            // expbus_eff_en (zxnext:5705-5720)
+    bool reti_seen = false;             // the snooper saw ED 4D, for the chain's next CPU edge
+    bool mf_fetch66 = false;            // the fetch from 0x0066 that pages the multiface in, while it lasts
+    bool stackless_retn = false;        // z80_stackless_retn_en: the next RETN pops from NR C2h/C3h (zxnext:2031-2042)
+    bool int_low = false;               // the INT pulse
+    bool quiet_pad = false;
+    int bus_wait_left = 0;              // of bus_wait(n), still to come
+    int nmi_cause = 0;                  // nmi_mf (1), nmi_divmmc (2): the NMI accepted, first come first served
+    int nmi_state = 0;                  // 0 idle, 1 waiting for the fetch from 0x0066, 2 held by its device, 3 end
+    int float_in = 0;                   // an IN the floating bus answers, at 3.5 MHz: 1 after its IORQ edge, 2 once
+    // asked at a 28 MHz tick:
+    alignas(8) bool bus_nmi = false;    // the expansion bus's NMI, held (bus_lines)
+    bool bus_nmi_q = false, bus_nmi_db = false;   // top4: the NMI pin registered (753), then debounced (1931-1946)
+    bool bus_inten = false, bus_int_q = false;   // top4's INT loop: o_zxn_bus_inten (1967), bus_int_n_i_q (752)
+    bool serial_on = true;              // a UART may be busy: step them
+    bool quiet_pad2 = false, quiet_pad3 = false;
+    // ---- not among them, since a busy one mustn't keep the rest from being quiet: these are asked by themselves
+    bool ctc_on = true;                 // a CTC channel may be busy
+    bool cop_dout = false, cop_dout_d = false, cop_req = false;   // a MOVE's pulse, its edge, the arbitrated write
+    int cop_mode = 0, cop_last = 0;     // NR 0x62 b7:6, and copper.vhd's last_state_s
+    int cop_still = -1;                 // the hc at which a WAIT was found not to be over: nothing moves until hc does (or
+                                        // a register's written, which sets it to -1)
+    // ---- and the rest
+    bool first_edge = false, hit = false;
     uint16_t stop_lo = 0, stop_hi = 0, hit_pc = 0;
 };
 
@@ -255,12 +271,13 @@ inline const Timing& T(const ZXN& z) { return TIMINGS[z.timing][z.timing == 4 ? 
 // vc_ula steps at hc_ula = 0 and is 0 on the line where vc = c_min_vactive.
 inline int hc_ula(const ZXN& z) {
     const Timing& t = T(z);
-    return ((z.hc - (t.hactive - 11)) % t.hc_len + t.hc_len) % t.hc_len;
+    const int h = z.hc - (t.hactive - 11);                            // never a whole line out, either way
+    return h < 0 ? h + t.hc_len : h;
 }
 inline int vc_ula(const ZXN& z) {
     const Timing& t = T(z);
     int v = z.vc - t.vactive - (z.hc < t.hactive - 11 ? 1 : 0);
-    return (v % t.vc_len + t.vc_len) % t.vc_len;
+    return v < 0 ? v + t.vc_len : v;                                  // nor a whole frame
 }
 // cvc, the line the copper, line interrupt and NR 0x1E/0x1F count: the ULA's line plus NR 0x64's offset (ref §2.4;
 // zxnext:5889-5893). The timing generator loads the offset as the ULA reaches row 0 and counts on from there, so a
@@ -725,6 +742,7 @@ int nr_read(ZXN& z, int n) {
 }
 
 void nr_write(ZXN& z, int n, int v) {
+    z.cop_still = -1;
     v &= 0xFF;
     if (n == 0x0B || n == 0xA0 || n == 0xC6) { z.uart[0].wake = z.uart[1].wake = 4; z.serial_on = true; }   // routing, interrupts
     if (n == 0x80) { z.nr[0x80] = v; remap(z); return; }             // b6 picks ROMCS's source at once (sram_pre, 2978)
@@ -1047,6 +1065,7 @@ void do_reset(ZXN& z, bool hard) {
     z.int_status = z.im2_req = 0;
     memset(z.im2_state, 0, sizeof z.im2_state);
     for (auto& c : z.ctc) c = ZXN::Ctc();                             // (ctc_chan.vhd: reset_hard)
+    z.cop_still = -1;
     z.cop_mode = z.cop_waddr = z.cop_pc = 0;                          // (zxnext:4959-4963; copper:52-56)
     z.cop_stored = 0;
     z.cop_dout = z.cop_dout_d = z.cop_req = false;
@@ -2034,6 +2053,7 @@ inline int cvc(const ZXN& z);
 inline int hc_ula(const ZXN& z);
 void copper_tick(ZXN& z) {
     if (!z.cop_mode && !z.cop_last && !z.cop_dout && !z.cop_dout_d && !z.cop_req) return;
+    z.cop_still = -1;                                                 // awake, unless it finds itself waiting
     const bool req = z.cop_req;
     const uint8_t reg = z.cop_reg, val = z.cop_val;
     z.cop_req = false;
@@ -2056,6 +2076,7 @@ void copper_tick(ZXN& z) {
             const uint16_t ins = z.cop_ram[2 * z.cop_pc] << 8 | z.cop_ram[2 * z.cop_pc + 1];
             if (ins & 0x8000) {
                 if (cvc(z) == (ins & 0x1FF) && hc_ula(z) >= ((ins >> 9) & 0x3F) * 8 + 12) z.cop_pc = (z.cop_pc + 1) & 0x3FF;
+                else if (!req && !z.cop_req && !z.cop_dout_d) z.cop_still = z.hc;   // and no MOVE still on its way
             } else {
                 z.cop_data = ins & 0x7FFF;
                 if (ins & 0x7F00) z.cop_dout = true;
@@ -2070,6 +2091,7 @@ void copper_tick(ZXN& z) {
 // control word (bit 1 resets the channel, bit 2 says a time constant follows) and bit 0 = 0 a vector (unused here).
 void ctc_write(ZXN& z, int n, uint8_t v) {
     ZXN::Ctc& c = z.ctc[n];
+    z.ctc_on = true;
     if (c.state == 1 || c.state == 4) {                               // iowr_tc (ctc_chan:212-217, 240-247)
         c.tc = v;
         c.state = c.state == 1 ? 2 : 3;
@@ -2088,7 +2110,7 @@ void int_raise(ZXN& z, int i, bool unq);
 void ctc_tick(ZXN& z) {
     bool busy = false;
     for (const auto& c : z.ctc) busy |= c.state != 0 || c.zc_d || c.trg_d || c.edge_change;
-    if (!busy) return;                                                // all four held in reset: nothing moves
+    if (!busy) { z.ctc_on = false; return; }                          // all four held in reset: nothing moves, until a write
     const bool trg[4] = {z.ctc[3].zc_d, z.ctc[0].zc_d, z.ctc[1].zc_d, z.ctc[2].zc_d};
     bool zc[4];
     for (int n = 0; n < 4; n++) {
@@ -2270,19 +2292,44 @@ void snoop_fetch(ZXN& z, uint8_t op) {
 
 #include "next_dma_bus.inc"
 
+static_assert(offsetof(ZXN, float_in) + sizeof(int) - offsetof(ZXN, stop_on) == 24 && offsetof(ZXN, stop_on) % 8 == 0);
+static_assert(offsetof(ZXN, quiet_pad3) + 1 - offsetof(ZXN, bus_nmi) == 8 && offsetof(ZXN, bus_nmi) % 8 == 0);
+inline bool all_zero(const void* flags) {                             // three words of them
+    uint64_t w[3];
+    memcpy(w, flags, sizeof w);
+    return !(w[0] | w[1] | w[2]);
+}
+// Is there nothing for this CPU edge to do but run the CPU? No device, no interrupt, no NMI, no DMA, nobody waiting.
+inline bool quiet_edge(const ZXN& z) {
+    return all_zero(&z.stop_on) && dma_asleep(z) && !(hw_im2(z) && z.im2_req);
+}
+
 bool cpu_edge(ZXN& z) {
-    z80_t saved = z.cpu;
-    uint64_t saved_pins = z.pins;
+    // Somebody waiting for an address (run_until_pc) must find the machine as it was before this edge: keep it, but
+    // only then (the whole Z80, half a million times a frame at 28 MHz)
+    const bool may_stop = z.stop_on && !z.first_edge;
+    z80_t saved;
+    DmaBus db_saved;
+    const uint64_t saved_pins = z.pins;
+    if (may_stop) { saved = z.cpu; db_saved = z.db; }
+    const bool db_busak = z.db.busak;
     const uint64_t bus_before = z.bus_pins;                           // the CPU's pins, or the DMA's
-    const DmaBus db_saved = z.db;
     uint64_t p = z.pins;
-    const bool p3w = p3_wait_now(z);
+    const bool quiet = quiet_edge(z);
+    const bool p3w = z.speed_eff == 0 && p3_wait_now(z);
+    bool dma_bus = false;
+    if (quiet) {                                                      // what the rest of this comes to when all's quiet
+        p &= ~(uint64_t)(Z80_WAIT | Z80_NMI | Z80_INT);
+        if (z.wait_next || p3w) p |= Z80_WAIT;
+        dma_sleeps(z, bus_before, z.wait_next, p3w);
+        p = z80_tick(&z.cpu, p);
+    } else {
     const bool bus_w = z.bus_eff_en && (z.bus_wait || z.bus_wait_left > 0);   // the bus's WAIT (zxnext:1798)
     if (z.bus_wait_left > 0) z.bus_wait_left--;
     if (z.wait_next || p3w || bus_w) p |= Z80_WAIT; else p &= ~Z80_WAIT;
     // the DMA's edge, and BUSRQ/BUSAK; dma_wait_n = z80_wait_n and spi_wait_n (zxnext:1803), and z80_wait_n holds the
     // bus's WAIT too (1798), so it rides in with the 28 MHz wait
-    const bool dma_bus = dma_edge(z, bus_before, z.wait_next || bus_w, p3w);
+    dma_bus = dma_edge(z, bus_before, z.wait_next || bus_w, p3w);
     im2_edge(z, bus_before);
     if (!z.config_mode && !z.nmi_cause && bus_nmi_on(z)) z.nmi_cause = 3;   // the bus's NMI, last in line (2068-2071)
     nmi_edge(z, bus_before);
@@ -2311,7 +2358,8 @@ bool cpu_edge(ZXN& z) {
         }
         p = z80_tick(&z.cpu, p);
     }
-    if (!dma_bus && z.stop_on && !z.first_edge && z80_opdone(&z.cpu)) {
+    }
+    if (!dma_bus && may_stop && z80_opdone(&z.cpu)) {
         uint16_t a = Z80_GET_ADDR(p);
         if (a >= z.stop_lo && a <= z.stop_hi) {
             z.cpu = saved;
@@ -2328,10 +2376,11 @@ bool cpu_edge(ZXN& z) {
     z.cpu_clocks++;
     // The Z80N's side band, acted on as the cycle's T1 begins, before its memory access or any contention decision.
     // NEXTREG writes its register (zxnext:4740-4840 via cpu_requester_0); the read on the pins is a dummy.
+    bool hide = false;
+    if (!quiet || (p & (Z80N_NEXTREG | 0xFULL << 56))) {
     if (p & Z80N_NEXTREG) nr_write(z, Z80N_GET_NR_REG(p), Z80N_GET_NR_VAL(p));
     // The NMI's pushes always land in NR C2h/C3h too; with the stackless NMI (NR C0h bit 3) they're kept out of memory,
     // and the first RETN after the acknowledge pops NR C2h/C3h instead (zxnext:1787, 1809-1811, 2009-2044).
-    bool hide = false;
     if ((p & (Z80N_NMIACK_LSB | Z80N_NMIACK_MSB)) && (p & Z80_WR)) {
         z.nr[(p & Z80N_NMIACK_LSB) ? 0xC2 : 0xC3] = Z80_GET_DATA(p);
         hide = z.nr[0xC0] & 8;
@@ -2344,6 +2393,7 @@ bool cpu_edge(ZXN& z) {
     else if (p & Z80N_NMIACK_LSB) z.stackless_retn = true;
     else if (p & Z80N_RETN_MSB) z.stackless_retn = false;
     if (hide) p &= ~Z80_MREQ;                                         // MREQ hidden from the machine
+    }
     if (z.dm_pending) {                                               // the fetch's MREQ has risen: held follows hold
         z.dm_pending = false;
         const bool was = dm_automap(z);
@@ -2353,7 +2403,7 @@ bool cpu_edge(ZXN& z) {
         if (dm_automap(z) != was) remap(z);
     }
     const bool fetch = (p & Z80_M1) && (p & Z80_MREQ) && (p & Z80_RD);
-    if (z.mf_fetch66 && !fetch) { z.mf_fetch66 = false; }             // fetch_66 lasts for its M1 (multiface:113-125)
+    if (!quiet && z.mf_fetch66 && !fetch) { z.mf_fetch66 = false; }             // fetch_66 lasts for its M1 (multiface:113-125)
     if (fetch && Z80_GET_ADDR(p) == 0x0066 && z.mf_active && mf_en(z)) {
         z.mf_fetch66 = true;                                          // the multiface pages in for this fetch, and stays
         z.mf_enable = true;
@@ -2414,7 +2464,7 @@ bool cpu_edge(ZXN& z) {
     // the SPI master, clocked by the CPU (ref §1.7): the read register loads one edge after state 15; a transfer
     // begins where port 0xEB's read or write strobe is active and the counter is idle (16) or at its last state (15);
     // a second access sooner starts nothing. The card exchanges the byte at once (sdcard.h works in bytes).
-    {
+    if (z.spi_state != 16 || z.spi_npend || z.spi_last_d || (p & Z80_IORQ)) {
         const int old_state = z.spi_state;
         // miso_dat loads 17 edges after a begin, from ishift_r, which still holds that transfer's bits even if the
         // next one began at state 15 (spi_master:146-169); the card exchanges whole bytes at the begin, so each
@@ -2439,7 +2489,7 @@ bool cpu_edge(ZXN& z) {
     // the effective speed follows the programmed one only between bus cycles (ref §1.3)
     // (the VHDL samples MREQ, IORQ and M1 as they were before the edge: the previous T-state's pins, not this one's;
     // Speccy-Zone's review)
-    if (!(bus_before & (Z80_MREQ | Z80_IORQ | Z80_M1)) && !db_saved.busak) {   // and the DMA not holding it (5714)
+    if (!(bus_before & (Z80_MREQ | Z80_IORQ | Z80_M1)) && !db_busak) {   // and the DMA not holding it (5714)
         z.speed_eff = z.speed_prog;
         const bool ben = z.nr[0x80] & 0x80, bio = z.nr[0x80] & 0x20, bmem = z.nr[0x80] & 0x10;
         if (ben != z.bus_eff_en || bio != z.bus_eff_dis_io || bmem != z.bus_eff_dis_mem) {
@@ -2447,7 +2497,8 @@ bool cpu_edge(ZXN& z) {
             remap(z);                                                 // ROMCS and the port enables follow (5711-5720)
         }
         if (z.bus_eff_en) z.speed_eff = 0;                            // NR 0x81's speed, fixed 00 (5723-5727, 5433)
-        if (hc_ula(z) & 0x100) z.eff_cd = z.nr[0x08] & 0x40;          // in the line's right half only (zxnext:5729-5731)
+        const bool cd = z.nr[0x08] & 0x40;
+        if (cd != z.eff_cd && (hc_ula(z) & 0x100)) z.eff_cd = cd;          // in the line's right half only (zxnext:5729-5731)
     }
     // the INT pulse is counted on rising CPU edges until 32 (48K, +3) or 36 (128K, Pentagon), then released on the
     // falling 28 MHz edge inside this same tick (zxnext:1993-2003): this edge still saw INT low, the next won't
@@ -2462,24 +2513,30 @@ bool cpu_edge(ZXN& z) {
 
 // One 28 MHz master tick. Returns false if a stop was due before anything moved.
 void spr_swap(ZXN& z);
+inline bool quiet_tick(const ZXN& z) {
+    uint64_t w;
+    memcpy(&w, &z.bus_nmi, sizeof w);
+    return !w && !z.bus_eff_en && z.bus_nmi_cnt >= 8;
+}
 bool master_tick(ZXN& z) {
+    const bool quiet = quiet_tick(z);
     // top4's INT loop, two CLK_28 registers clocked at this tick's edge; the CPU, sampling at the same edge, sees
     // the read-back register as it was before it: so the Next's own INT arrives two ticks late round the bus
     z.bus_int_seen = z.bus_int_q;
     // the bus's NMI: registered (top4:753), then asymmetrical_debounce: a press passes at once, a release only after 8
     // of CLK_28_DEBOUNCE_EN's pulses (the 18-bit divider's wrap, every 2^18 ticks: 65.5-74.9 ms; top4:1047-1053, 1931)
-    if (z.bus_nmi || z.bus_nmi_q || z.bus_nmi_db || z.bus_nmi_cnt < 8) {
+    if (!quiet && (z.bus_nmi || z.bus_nmi_q || z.bus_nmi_db || z.bus_nmi_cnt < 8)) {
         const bool q = z.bus_nmi_q, en = (z.t28 & 0x3FFFF) == 0;
         const int cnt = q ? 0 : (en && z.bus_nmi_cnt < 8) ? z.bus_nmi_cnt + 1 : z.bus_nmi_cnt;
         z.bus_nmi_db = !z.bus_nmi_db ? q : z.bus_nmi_cnt < 8;
         z.bus_nmi_cnt = cnt;
         z.bus_nmi_q = z.bus_nmi;
     }
-    if (z.bus_eff_en || z.bus_inten || z.bus_int_q) {
+    if (!quiet && (z.bus_eff_en || z.bus_inten || z.bus_int_q)) {
         z.bus_int_q = z.bus_inten || z.bus_int;                       // the line, read back (752; the inverting input)
         z.bus_inten = z.bus_eff_en && (z.int_low || im2_int(z));      // our driver (1967, 1988)
     }
-    if (z.serial_on) {                                                // stepped while busy, free when idle
+    if (!quiet && z.serial_on) {                                                // stepped while busy, free when idle
         serial_tick(z);
         z.serial_on = z.uart[0].active() || z.uart[1].active();
     }
@@ -2506,7 +2563,7 @@ bool master_tick(ZXN& z) {
         default: edge = true;
     }
     if (edge && !cpu_edge(z)) return false;
-    copper_tick(z);                                                   // copper.vhd samples hc and cvc as they were before
+    if (z.cop_still != z.hc) copper_tick(z);                                                   // copper.vhd samples hc and cvc as they were before
                                                                       // this edge: after a possible stop, before the beam's step
     if (z.speed_eff == 0 && edge7) {
         if ((hc_ula(z) & 1) == 0) z.cpu_clk_high = true;
@@ -2562,7 +2619,7 @@ bool master_tick(ZXN& z) {
         }
         draw_pixel(z);
     }
-    ctc_tick(z);
+    if (z.ctc_on) ctc_tick(z);
     if ((z.t28 & 15) == 0 && z.t28) {                                 // the 1.75 MHz enable (zxnext_top:1161-1180)
         if (!(z.nr[0x08] & 8)) memset(z.audio.dac, 0x80, 4);          // held in reset while off (zxnext:6343)
         z.audio.tick(z.ay_reg, z.ay_sel, z.nr[0x06], z.nr[0x08], z.nr[0x09], ay_held(z));
@@ -2817,6 +2874,18 @@ int zxn_spi_state(ZXN* z) { return z->spi_state; }
 uint64_t zxn_spi_count(ZXN* z) { return z->spi_count; }
 const uint16_t* zxn_frame9(ZXN* z, int blank) { return blank ? z->f9 : z->f9raw; }
 int zxn_f9_width() { return F9_W; }
+// The picture as zxn_frame9(z, 1) has it, as 32-bit 0xFFRRGGBB: each channel's 3 bits widened as the Next's video
+// output does it (v << 5 | v << 2 | v >> 1). For a window, which wants one every frame.
+void zxn_argb(ZXN* z, uint32_t* out) {
+    static const auto lut = [] {
+        std::array<uint32_t, 512> t{};
+        auto w = [](uint32_t v) { return v << 5 | v << 2 | v >> 1; };
+        for (uint32_t c = 0; c < 512; c++) t[c] = 0xFF000000u | w(c >> 6) << 16 | w((c >> 3) & 7) << 8 | w(c & 7);
+        return t;
+    }();
+    const uint16_t* f = z->f9;
+    for (int i = 0; i < F9_W * FB_H; i++) out[i] = lut[f[i] & 511];
+}
 int zxn_fb_width() { return FB_W; }
 int zxn_fb_height() { return FB_H; }
 int zxn_border(ZXN* z) { return z->border; }
