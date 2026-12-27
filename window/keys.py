@@ -87,6 +87,25 @@ class Keyboard:
             if h:
                 h.let_go = True
 
+    # a picture of the keyboard, clicked
+    def click(self, name):
+        """A Spectrum key, by its name. The shifts stay down until the next key goes down with them; the two together
+        are extended mode, and then they're let go."""
+        if name in (CAPS, SYMBOL):
+            if self.shifts.pop(('click', name), None):
+                return
+            self.shifts['click', name] = name
+            if ('click', CAPS) in self.shifts and ('click', SYMBOL) in self.shifts:
+                self.steps += [[[CAPS, SYMBOL], STEP, None, None, None], [[], STEP, None, None, None]]
+                self.unshift()
+        else:
+            shifts = [n for n in (CAPS, SYMBOL) if ('click', n) in self.shifts]
+            self.unshift()
+            self.press('click', shifts + [name], bool(shifts))
+
+    def unshift(self):
+        self.shifts = {k: v for k, v in self.shifts.items() if not isinstance(k, tuple)}
+
     # what it comes to
     def settle(self):
         """The key that's waiting has waited long enough."""

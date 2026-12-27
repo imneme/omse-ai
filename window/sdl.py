@@ -6,7 +6,8 @@ import sys
 
 P, I, U32, U8 = ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint8
 QUIT, WINDOWEVENT, KEYDOWN, KEYUP, TEXTINPUT, DROPFILE = 0x100, 0x200, 0x300, 0x301, 0x303, 0x1000
-FOCUS_GAINED, FOCUS_LOST = 12, 13
+BUTTONDOWN, BUTTONUP = 0x401, 0x402
+EXPOSED, FOCUS_GAINED, FOCUS_LOST, CLOSE = 3, 12, 13, 14
 KMOD_SHIFT, KMOD_CTRL, KMOD_GUI = 0x0003, 0x00C0, 0x0C00
 
 
@@ -43,7 +44,9 @@ def load():
             ('SDL_OpenAudioDevice', [S, I, P, P, I], U32), ('SDL_PauseAudioDevice', [U32, I], None),
             ('SDL_QueueAudio', [U32, P, U32], I), ('SDL_GetQueuedAudioSize', [U32], U32),
             ('SDL_ClearQueuedAudio', [U32], None), ('SDL_CloseAudioDevice', [U32], None),
-            ('SDL_StartTextInput', [], None)]:
+            ('SDL_StartTextInput', [], None), ('SDL_GetWindowID', [P], U32), ('SDL_RaiseWindow', [P], None),
+            ('SDL_SetRenderDrawBlendMode', [P, I], I), ('SDL_SetRenderDrawColor', [P, U8, U8, U8, U8], I),
+            ('SDL_RenderFillRect', [P, P], I), ('SDL_RenderReadPixels', [P, P, U32, P, I], I), ('SDL_DestroyRenderer', [P], None)]:
         f = getattr(lib, name)
         f.argtypes, f.restype = args, res
     return lib
@@ -59,7 +62,10 @@ class Event:
         return kind.from_buffer(self.raw, off).value
 
     type = property(lambda s: s._at(0, U32))
+    window = property(lambda s: s._at(8, U32))
     window_event = property(lambda s: s._at(12, U8))
+    x = property(lambda s: s._at(20, I))
+    y = property(lambda s: s._at(24, I))
     repeat = property(lambda s: s._at(13, U8))
     scancode = property(lambda s: s._at(16, I))
     sym = property(lambda s: s._at(20, I))

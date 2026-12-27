@@ -27,6 +27,7 @@ sys.path[:0] = [p for p in (str(OMSE), str(OMSE / 'tools')) if p not in sys.path
 from speccy import MissingTool, PALETTE, ROMError, Speccy, rom_bytes       # noqa: E402
 from window import sdl                                     # noqa: E402
 from window.keys import Keyboard                           # noqa: E402
+from window.picture import KeyboardPicture, key_at         # noqa: E402
 
 PORT = 4882
 AWAY = 4884                                                # where an invited machine finds this one's door
@@ -294,7 +295,8 @@ class Window:
         self.said, self.said_until = '', 0.0
         self.touched, self.creaks, self.here = None, 0, True   # when the person last pressed a key, how many times, and
                                                            # whether the keyboard's theirs (the window's in front)
-        self.tunnel = None
+        self.tunnel, self.picture = None, None             # (and the picture of the keyboard, when it's open)
+        self.id = sd.SDL_GetWindowID(self.win)
         self.snowed, self.snow_until = 0, 0.0
         self.due = time.perf_counter()
         self.set_palette()
@@ -372,6 +374,8 @@ class Window:
         sd.SDL_RenderCopy(self.ren, self.page if self.about else self.tex, None, ctypes.byref(self.at[0]))
         sd.SDL_RenderCopy(self.ren, self.under, None, ctypes.byref(self.at[1]))
         sd.SDL_RenderPresent(self.ren)
+        if self.picture:
+            self.picture.draw(self.zx.person, self.zx._keys_down)
 
     # -- the person ---------------------------------------------------------
     def events(self):
@@ -384,6 +388,20 @@ class Window:
                 self.here = False
             elif e.type == sdl.WINDOWEVENT and e.window_event == sdl.FOCUS_GAINED:
                 self.here = True
+            elif e.type == sdl.WINDOWEVENT and e.window_event == sdl.CLOSE:
+                if self.picture and e.window == self.picture.id:
+                    self.show_keyboard(False)
+                else:
+                    self.closed = True
+            elif e.type == sdl.WINDOWEVENT and e.window_event == sdl.EXPOSED and self.picture:
+                self.picture.stale = True
+            elif e.type == sdl.BUTTONDOWN and self.picture and e.window == self.picture.id:
+                key = key_at(e.x, e.y)
+                if key:
+                    self.touched, self.creaks = time.perf_counter(), self.creaks + 1
+                    self.keys.click(key)
+            elif e.type == sdl.BUTTONUP:
+                self.keys.up('click')
             elif e.type == sdl.KEYDOWN and not e.repeat:
                 self.touched, self.creaks = time.perf_counter(), self.creaks + 1
                 if self.about:                             # any key goes back
@@ -409,7 +427,7 @@ class Window:
 
     def command(self, sym, shift=False):
         """Cmd and a letter (or a function key): the window's own."""
-        c = {0x4000003A: 'l', 0x4000003B: 'p', 0x4000003C: 'm', 0x4000003D: 'd', 0x4000003E: 'r', 0x40000040: 'i'}.get(sym) or (chr(sym) if sym < 128 else '')
+        c = {0x4000003A: 'l', 0x4000003B: 'p', 0x4000003C: 'm', 0x4000003D: 'd', 0x4000003E: 'r', 0x40000040: 'i', 0x40000041: 'k'}.get(sym) or (chr(sym) if sym < 128 else '')
         button = self.zx.buttons.get(sym)                  # the machine's own come first: a Next has some on its side
         if button:
             self.pause(False)
@@ -426,12 +444,26 @@ class Window:
                 self.door.turn_away(self) if shift else self.door.let_in(self)
             else:
                 self.door.toggle()
+        elif c == 'k':
+            self.show_keyboard(not self.picture)
         elif c == 'i':
             self.keys.let_go()
             self.about = True
         elif c == 'r':
             self.zx.press_reset()
             self.pause(False)
+
+    def show_keyboard(self, on):
+        """The picture of the keyboard, in a window beside this one."""
+        if on and not self.picture:
+            try:
+                self.picture = KeyboardPicture(self.sd, sdl.Rect)
+            except (OSError, ImportError) as e:
+                return self.say(str(e))
+            self.sd.SDL_RaiseWindow(self.win)
+        elif self.picture and not on:
+            self.picture.close()
+            self.picture = None
 
     def look(self):
         """Look! The machine stops where it is, and whoever's at the other door is told."""
@@ -786,7 +818,7 @@ def about():
     has_next = (OMSE / 'src' / 'next').is_dir()
     paras = ["omse: One More Spectrum Emulator\nhttps://github.com/imneme/omse-ai",
              "Copyright (C) 2026 Melissa O'Neill. It was made by Fern, an AI agent with a persistent memory, after OMSE, which is "
-             "Melissa's. The Z80 is Andre Weissflog's.",
+             "Melissa's, and she drew the keyboard. The Z80 is Andre Weissflog's.",
              "It comes with ABSOLUTELY NO WARRANTY. It's free software, and you may pass it on, under the MIT License: LICENSE.txt."]
     if has_next:
         paras.append("Its Spectrum Next is a derivative work of the ZX Spectrum Next FPGA core and firmware, Copyright (C) 2020-2025 Victor "
@@ -830,6 +862,7 @@ def main(argv=None):
     a.add_argument('--open', action='store_true', help='the other door needs no knocking at')
     a.add_argument('--port', type=int, default=PORT, help=f"the other door's port (default {PORT}); 0 for no door")
     a.add_argument('--invite', metavar='HOST', help=f'open the other door on HOST too, by ssh, at port {AWAY} there')
+    a.add_argument('--keyboard', action='store_true', help='with a picture of the keyboard beside it')
     a.add_argument('--scale', type=int, default=3, help='how big (default 3)')
     a.add_argument('--silent', action='store_true', help='no sound')
     a.add_argument('--boilerplate', action='store_true', help='whose it all is, and the licences')
@@ -860,7 +893,7 @@ def main(argv=None):
         except OSError as e:
             print(f'No second door: port {o.port} is taken ({e.strerror}). --port picks another.')
     win = Window(zx, 'ZX Spectrum Next' if o.nx else 'ZX Spectrum', o.scale, not o.silent, door)
-    print(f'{CMD}+L (or F1) look!   {CMD}+P (F2) pause   {CMD}+M (F3) sound   {CMD}+D (F4) the other door   {CMD}+R (F5) reset   {CMD}+I (F7) about')
+    print(f'{CMD}+L (or F1) look!   {CMD}+P (F2) pause   {CMD}+M (F3) sound   {CMD}+D (F4) the other door   {CMD}+R (F5) reset   {CMD}+K (F8) the keyboard   {CMD}+I (F7) about')
     if o.nx:
         print(f'The buttons on its side: {CMD}+4 reset   {CMD}+1 (F6) hard reset   {CMD}+9 (F9) NMI   {CMD}+0 (F10) DRIVE')
     if o.nx:
@@ -873,6 +906,8 @@ def main(argv=None):
                                        '-R', f'{AWAY}:127.0.0.1:{o.port}', o.invite], stdin=subprocess.DEVNULL)
         print(f'And on {o.invite}: there, it is  door.py --port {AWAY}', flush=True)
     tunnel = win.tunnel
+    if o.keyboard:
+        win.show_keyboard(True)
     try:
         if o.file:
             open_file(zx, o.file, win)

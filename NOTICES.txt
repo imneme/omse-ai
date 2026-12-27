@@ -4,6 +4,9 @@ Other people's work in omse-ai, and their terms
 The Z80 and the AY-3-8912 (src/z80.h, src/ay38910.h) are from Andre Weissflog's
 chips, under the zlib licence, which is at the top of each.
 
+The picture of the keyboard (window/keyboard.jpg) was drawn by Melissa O'Neill,
+after the Sinclair ZX Spectrum's own.
+
 The Spectrum Next (src/next, next.py, nextboot.py, and its tests, documents and
 probes) is a derivative work of the ZX Spectrum Next FPGA core and firmware, by
 Victor Trucco, Fabio Belavenuto, Alvin Albrecht, Garry Lancaster and others,

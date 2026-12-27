@@ -26,6 +26,8 @@ It's OMSE's idea, and it's the best thing about it: type as you always do, and i
 
 It's all done by pressing the Spectrum's keys, so a program can't tell it from somebody with quick fingers. The one character it can't type is the backquote, because a Spectrum hasn't got one.
 
+**If you've forgotten where things live**, Cmd+K (or F8, or `--keyboard`) opens a picture of the Spectrum's keyboard, with every keyword on it. The keys light as they go down: yours yellow, and a visitor's cyan. They fade slowly, so if you type a `{` you can watch how a Spectrum does it: both shifts, and then SYMBOL SHIFT and F. You can click the keys, too. A shift you click stays down for the next key. Clicking both gives you extended mode, so CIRCLE is CAPS SHIFT, SYMBOL SHIFT, SYMBOL SHIFT, H. The picture is Melissa O'Neill's: she drew it, after the ZX Spectrum's own.
+
 On the window itself:
 
 | | | |
@@ -35,6 +37,7 @@ On the window itself:
 | Cmd+M | F3 | sound on or off |
 | Cmd+D | F4 | the other door: let somebody in, or shut it, or open it again |
 | Cmd+R | F5 | reset |
+| Cmd+K | F8 | the picture of the keyboard |
 | Cmd+I | F7 | about: whose it is, and the licences (`./omse --boilerplate` prints them all) |
 
 Where there's no Cmd it's the Windows key, but most desktops keep some of those for themselves. The function keys always work.

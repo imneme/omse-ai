@@ -201,6 +201,52 @@ class ThePerson(Both):
             self.typed(c, sym, mod, frames=1) if mod else (self.push(True, sym), self.zx.run(1), self.push(False, sym))
         self.assertIn('REM {a}b', self.line())
 
+    def click(self, name, frames=5):
+        from window.picture import KEYS
+        x, y, w, h = KEYS[name]
+        for kind in (sdl.BUTTONDOWN, sdl.BUTTONUP):
+            e = sdl.Event()
+            for off, v in ((0, kind), (8, self.win.picture.id), (20, x + w // 2), (24, y + h // 2)):
+                sdl.U32.from_buffer(e.raw, off).value = v
+            real, self.win.sd.SDL_PollEvent = self.win.sd.SDL_PollEvent, iter([lambda raw: (ctypes.memmove(raw, e.raw, 64), 1)[1], lambda raw: 0])
+            calls = self.win.sd.SDL_PollEvent
+            self.win.sd.SDL_PollEvent = lambda raw: next(calls)(raw)
+            self.win.events()
+            self.win.sd.SDL_PollEvent = real
+            self.zx.run(frames)
+
+    def test_the_picture_of_the_keyboard(self):
+        from window import picture
+        self.assertEqual(len(picture.KEYS), 40)
+        for k, (x, y, w, h) in picture.KEYS.items():       # each where the drawing has one: her grey, just inside every corner
+            from PIL import Image
+            im = Image.open(ROOT / 'window' / 'keyboard.jpg').convert('RGB')
+            for cx, cy in ((x + w // 2, y + 2), (x + w // 2, y + h - 3), (x + 2, y + h // 2), (x + w - 3, y + h // 2)):
+                self.assertLess(sum(abs(a - b) for a, b in zip(im.getpixel((cx, cy)), (117, 139, 151))), 90, (k, cx, cy))
+            self.assertEqual(picture.key_at(x + 1, y + 1), k)
+        self.assertIsNone(picture.key_at(5, 5))
+        self.key(ord('k'), sdl.KMOD_GUI)
+        self.assertTrue(self.win.picture)
+        self.zx._keys_down = {'Q'}
+        self.push(True, ord('p')); self.zx.run(2)
+        lit = self.win.picture.glow
+        self.assertEqual(lit, {('P', picture.PERSON): 1.0, ('Q', picture.VISITOR): 1.0})
+        self.push(False, ord('p')); self.zx._keys_down = set(); self.zx.run(5)
+        self.assertTrue(0 < self.win.picture.glow['P', picture.PERSON] < 1)
+        self.zx.run(20)
+        self.assertEqual(self.win.picture.glow, {})
+        self.key(ord('k'), sdl.KMOD_GUI)
+        self.assertIsNone(self.win.picture)
+
+    def test_a_click_presses_a_key(self):
+        self.key(ord('k'), sdl.KMOD_GUI)
+        for k in ('CS', 'SS', 'SS', 'H', 'SPACE', '9'):    # CIRCLE is extended mode, SYMBOL SHIFT and H
+            self.click(k)
+        self.assertEqual(self.zx.person, set())
+        self.click('SS'); self.assertEqual(self.zx.person, {'SS'})             # it waits for its key
+        self.click('SS'); self.assertEqual(self.zx.person, set())              # or for you to change your mind
+        self.assertIn('CIRCLE  9', self.line())
+
     def test_about(self):
         page = app.about()
         self.assertTrue(all(len(l) <= app.W // 8 - 2 for l in page.split('\n')) and page.count('\n') < app.H // 8 - 2)

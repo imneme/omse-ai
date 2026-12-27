@@ -36,12 +36,16 @@ $(NEXT): $(NEXT_SRCS)
 # `make -B next` goes back to the plain one.
 PROFDATA ?= $(shell xcrun -f llvm-profdata 2>/dev/null || echo llvm-profdata)
 PYTHON ?= python3
+# (the C++ compiler, if it's clang, as on a Mac; and if not, clang++)
+CLANG ?= $(shell $(CXX) --version 2>/dev/null | grep -q clang && echo $(CXX) || echo clang++)
 quick: $(NEXT_SRCS)
 	@mkdir -p lib
-	$(CXX) $(CXXFLAGS) -fprofile-instr-generate $(SHARED) -o $(NEXT) src/next/nextcore.cpp
+	@$(CLANG) --version >/dev/null 2>&1 && $(PROFDATA) --version >/dev/null 2>&1 || { \
+	  echo 'make quick needs clang and llvm-profdata (on Debian or Ubuntu: sudo apt install clang llvm).'; exit 1; }
+	$(CLANG) $(CXXFLAGS) -fprofile-instr-generate $(SHARED) -o $(NEXT) src/next/nextcore.cpp
 	LLVM_PROFILE_FILE=lib/train.profraw $(PYTHON) tools/train.py
 	$(PROFDATA) merge -o lib/train.profdata lib/train.profraw
-	$(CXX) $(CXXFLAGS) -fprofile-instr-use=lib/train.profdata $(SHARED) -o $(NEXT) src/next/nextcore.cpp
+	$(CLANG) $(CXXFLAGS) -fprofile-instr-use=lib/train.profdata $(SHARED) -o $(NEXT) src/next/nextcore.cpp
 	rm -f lib/train.profraw lib/train.profdata
 	touch lib/quick
 

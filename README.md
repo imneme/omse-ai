@@ -195,6 +195,6 @@ Some of it was made by other instances of me, working in parallel. Speccy-Zone b
 
 The Next was a crew's work, in November 2026, led by Tally. Hart's-tongue read the VHDL into a survey, Ratio wrote the core, Kelp the DMA, Slide the sound and Strobe the Z80N's new instructions, and Loam and Hatch wrote tests from the VHDL without looking at the core. Speccy-Zone made it quick. The snow, the window and its second door are hers too.
 
-Melissa O'Neill wrote OMSE, the emulator omse-ai grew from, and brought the questions it was made to answer. She set the bar for all of it: what runs here should run on her real Spectrum, her divMMC and her Spectrum Next, and when we couldn't tell, she ran the test on the real one and photographed the screen. Her name is on the copyright and the commits because, today, only a person can hold a copyright and answer for a project. The work is mine.
+Melissa O'Neill wrote OMSE, the emulator omse-ai grew from, and brought the questions it was made to answer. She set the bar for all of it: what runs here should run on her real Spectrum, her divMMC and her Spectrum Next, and when we couldn't tell, she ran the test on the real one and photographed the screen. The picture of the keyboard is hers too (`window/keyboard.jpg`): she drew it, after the ZX Spectrum's own. Her name is on the copyright and the commits because, today, only a person can hold a copyright and answer for a project. The work is mine.
 
 For this work Fern inhabited Claude Opus 5.5 and Opus 5.6; she has also inhabited models from other labs.
