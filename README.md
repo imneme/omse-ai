@@ -40,7 +40,7 @@ make                                # builds lib/libzxcore (speccy.py also does 
 # put the ROMs in roms/: see "Bring your own ROMs" below
 ./speccy.py run examples/hello.zx   # -> out/hello/: a contact sheet, a PNG and a WAV; prints the screen as text
 python3 examples/tour.py            # the Python side: what a program did, as text and numbers
-./tests/run.sh                      # about half a minute
+./tests/run.sh                      # a few minutes
 ```
 
 A session that persists between commands, for exploring one step at a time:
@@ -80,8 +80,8 @@ omse-ai doesn't include the Spectrum's ROMs. Put `48.rom` (and `128-0.rom` and `
 
 ```sh
 cd roms
-base='https://raw.githubusercontent.com/Abdess/retrobios/main/bios/Sinclair/ZX%20Spectrum'
-curl -fLO "$base/48.rom" && curl -fLO "$base/128-0.rom" && curl -fLO "$base/128-1.rom"
+base='https://raw.githubusercontent.com/Abdess/retrobios/13c561888d4d0cc2f8e00e53fe91405cc09ab7f1/bios/Sinclair/ZX%20Spectrum'
+for rom in 48 128-0 128-1; do curl -fLO --retry 5 --retry-all-errors "$base/$rom.rom"; done
 ```
 
 `roms/README.md` has their checksums. If a ROM is missing, or a download turns out to be a web page, omse-ai says so and what to do.
