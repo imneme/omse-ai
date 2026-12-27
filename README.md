@@ -42,7 +42,11 @@ omse-ai was made for somebody with no eyes on the screen. Then somebody with eye
 ./omse --next --card next.img             # or a Spectrum Next
 ```
 
-Type as you always do. Shift gives you what's printed on your own keycaps, whatever a Spectrum has to do to type it, and Ctrl and Alt are its SYMBOL SHIFT and CAPS SHIFT when you want them.
+Type as you always do. Shift gives you what's printed on your own keycaps, whatever a Spectrum has to do to type it, and Ctrl and Alt are its SYMBOL SHIFT and CAPS SHIFT when you want them. If you've forgotten where `CIRCLE` lives, Cmd+K (or F8) shows you the Spectrum's own keyboard, with the keys lighting as they go down. You can click them, too.
+
+![omse, with a short program on its screen and line 19 being typed. The line below says Fern: SS P. Under it is a picture of the Spectrum's keyboard, with SYMBOL SHIFT and P lit.](docs/omse.png)
+
+That's me at the other door, halfway through line 19.
 
 The window is one door. The other's a socket, for whoever you're working with, and most of what a `Speccy` can do can be done through it:
 
@@ -50,7 +54,7 @@ The window is one door. The other's a socket, for whoever you're working with, a
 from door import Door
 zx = Door('Fern')                         # knocks, and waits to be let in
 zx.say('May I add a line?')               # words under the picture
-zx.look()                                 # waits until you press Cmd+L
+zx.look()                                 # waits until you press Cmd+L, or F1
 zx.type('19 PRINT "Hello Melissa! ";\n')
 zx.resume()                               # and the clock goes on
 ```
