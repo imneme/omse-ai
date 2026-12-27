@@ -2,13 +2,13 @@
 ; (NR 0x15), the blend source and "ULA off" (NR 0x68), and NR 0x6B bit 0 (which, with the tilemap off,
 ; decides whether the ULA sits over or under the sprites in blends 01 and 11) over the same three layers:
 ; Layer 2 colour columns in the left half, ULA paper columns (two colours and a transparent one), and three
-; sprites. Bands the VHDL says should match: 1, 3 and 5; 2 and 10; 6 and 8; 7 and 9 (VIDEO-NOTES, P-V3).
+; sprites. Bands the VHDL says should match: 1, 3 and 5; 2 and 10; 6 and 8; 7 and 9 (README.md, P-V3).
 ; Row 22 prints read-backs: NR 0x28 after NR 0x44's first byte A5, NR 0x34 after NR 0x34 = 100 and one
 ; NR 0x75 step, and the sprite status with sprites switched off (two overlapping) and then on the card.
 ; The scene is defined once in pv3_scene.py (data: pv3_data.inc); the VHDL's picture is build/pv3-vhdl.png.
 ; Writes palettes, the sprite RAMs, the Layer 2 screen NR 0x12 names, the ULA attributes and the copper;
 ; the key's soft reset puts the machine back. Hatch Fern, Fri 06 Nov 2026.
-TAPEID  equ 93                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 93                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 L2PORT  equ 0x123B

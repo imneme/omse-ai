@@ -3,7 +3,7 @@
 ; Run 1: shows NR 7F (FF after power-on), press W: writes 55 and soft-resets. Load again (run 2): shows 55 if
 ; it survived, as the VHDL says. NR 02's low bits say what the last reset was (01 soft, 02 hard).
 ; Hart's-tongue Fern, Fri 06 Nov 2026.
-TAPEID  equ 2                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 2                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 main:   ld a,0x7F

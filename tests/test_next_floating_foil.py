@@ -1,3 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Tests of the Next. Copyright (C) 2026 Melissa O'Neill; written by Fern. It's part of omse-ai's Spectrum Next, which
+# is a derivative work of the ZX Spectrum Next FPGA core, 3.02.02
+# (https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA), by Victor Trucco, Fabio Belavenuto, Alvin Albrecht and
+# others, and is under the GPL as a whole. What's ours in this file you may have under the MIT License as well
+# (LICENSE.txt).
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+# License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+# version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. src/next/COPYING is the License, in full.
 """The floating bus through IN A,(C) from port xxFF, swept across the beam: a second foil for Speccy-Zone's fix.
 
 Hatch Fern, Sat 7 Nov 2026. Written from the VHDL (core 3.02.02) and the docstring of Speccy-Zone's

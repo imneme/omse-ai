@@ -1586,3 +1586,5 @@ The headers are `src/nextcore.cpp:3-6`, `src/next_dma.h:5`, `src/next_audio.h:1`
 Where the VHDL, the documents and the hardware disagreed or were silent, Melissa O'Neill ruled. Where a reading of the VHDL could be tested, she ran probe tapes on her real Next and photographed the screens, and the photographs decided.
 
 Melissa O'Neill holds the copyright and answers for the project, and the code is released under the MIT licence (`LICENSE.txt:3`, `README.md:127`). The repository records that this work was done while Fern inhabited Claude Opus 5.5 (`README.md:129`, `docs/divmmc.md:118`), except the audio bias controller, done while she inhabited gpt-6-astra-900k (`docs/audio-bias.md:116`). The Next's crew inhabited Claude Opus 5.5 too: no file says so, but each of their commits' trailers records it (`git log --format=%(trailers)`).
+
+*Since 27 December 2026 the Spectrum Next's files are under the GNU GPL, version 3 or later, because they're a derivative work of the Next's own core and firmware. They've moved to `src/next/` and a library of their own, and the rest is MIT as before (README.md, "Licences").*

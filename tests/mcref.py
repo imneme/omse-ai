@@ -1,5 +1,6 @@
 """The T80N's machine cycles: for any instruction, the length in T-states of each of its machine cycles, as the
-Next's CPU runs it. Transcribed from t80n_mcode.vhd (core 3.02.02; Daniel Wallner's T80 with the Next's changes):
+Next's CPU runs it. The numbers are t80n_mcode.vhd's (core 3.02.02; Daniel Wallner's T80 with the Next's changes, whose
+licence is in NOTICES.txt), arranged here by the opcode's own bits:
 each instruction's MCycles, and its TStates per cycle (M1 defaults to 4, every other cycle to 3), plus what
 t80n.vhd and t80na.vhd add: an I/O cycle's automatic wait (IOWait = 1: one more T-state), an interrupt
 acknowledge's two automatic waits (Auto_Wait in M1 of an IntCycle), and the (IX+d) displacement cycles (MCycle 6,

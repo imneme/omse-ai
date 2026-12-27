@@ -17,7 +17,7 @@
 ;         (dma:607-608, 891) until the reset `finish` does.
 ; Port enables NR 0x82 b5 (0x6B), NR 0x85 b1 (0x0B) and b3 (the CTC) are turned on for the run and put back.
 ; 3.5 MHz unless said.
-TAPEID  equ 20                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 20                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 DMA     equ 0x6B

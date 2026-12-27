@@ -11,7 +11,7 @@
 ; pulse (32 T at 48K timing, zxnext.vhd:1971-2003). Everything timed runs from SRAM, uncontended.
 ; Timing, 50/60 Hz, speed and contention are put back before printing; the soft reset does the rest.
 ; Hart's-tongue Fern, Fri 06 Nov 2026.
-TAPEID  equ 7                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 7                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 NDLY1   equ 550                 ; HALT wake -> first contended read at about row 0, T 28

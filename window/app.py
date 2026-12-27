@@ -286,10 +286,11 @@ class Window:
         sd.SDL_RenderSetLogicalSize(self.ren, 2 * W, 2 * (H + STRIP))
         self.tex = sd.SDL_CreateTexture(self.ren, 0x16362004, 1, self.w, self.h)    # ARGB8888, streaming
         self.under = sd.SDL_CreateTexture(self.ren, 0x16362004, 1, W, STRIP)
+        self.page = sd.SDL_CreateTexture(self.ren, 0x16362004, 1, W, H)
         self.at = sdl.Rect(0, 0, 2 * W, 2 * H), sdl.Rect(0, 2 * H, 2 * W, 2 * STRIP)
         self.sound = zx.sound(sd, sound)
         self.keys, self.event = Keyboard(), sdl.Event()
-        self.paused, self.looking, self.closed = False, None, False
+        self.paused, self.looking, self.closed, self.about = False, None, False, False
         self.said, self.said_until = '', 0.0
         self.touched, self.creaks, self.here = None, 0, True   # when the person last pressed a key, how many times, and
                                                            # whether the keyboard's theirs (the window's in front)
@@ -342,6 +343,18 @@ class Window:
                             rows[4 + y][x0 + 8 * i + b] = ink
         return b''.join(rows)
 
+    def written(self, text):
+        """A page of text in the Spectrum's own letters, over the whole picture: white on blue"""
+        rows = [bytearray([1]) * W for _ in range(H)]
+        for r, line in enumerate(text.split('\n')[:H // 8 - 2]):
+            for c, ch in enumerate(line[:W // 8 - 2]):
+                g = self.font[ord(ch) - 32] if 32 <= ord(ch) < 127 else self.font[31]
+                for y in range(8):
+                    for b in range(8):
+                        if g[y] & 0x80 >> b:
+                            rows[8 * (r + 1) + y][8 * (c + 1) + b] = 7
+        return b''.join(rows)
+
     def colours(self, px):
         out = bytearray(b'\xff') * (4 * len(px))
         for k, table in enumerate(self.tables):
@@ -354,7 +367,9 @@ class Window:
         sd.SDL_UpdateTexture(self.tex, None, self.shown, self.w * 4)
         sd.SDL_UpdateTexture(self.under, None, strip, W * 4)
         sd.SDL_RenderClear(self.ren)
-        sd.SDL_RenderCopy(self.ren, self.tex, None, ctypes.byref(self.at[0]))
+        if self.about:
+            sd.SDL_UpdateTexture(self.page, None, self.colours(self.written(about())), W * 4)
+        sd.SDL_RenderCopy(self.ren, self.page if self.about else self.tex, None, ctypes.byref(self.at[0]))
         sd.SDL_RenderCopy(self.ren, self.under, None, ctypes.byref(self.at[1]))
         sd.SDL_RenderPresent(self.ren)
 
@@ -371,7 +386,9 @@ class Window:
                 self.here = True
             elif e.type == sdl.KEYDOWN and not e.repeat:
                 self.touched, self.creaks = time.perf_counter(), self.creaks + 1
-                if e.mod & sdl.KMOD_GUI or 0x4000003A <= e.sym <= 0x40000045:
+                if self.about:                             # any key goes back
+                    self.about = False
+                elif e.mod & sdl.KMOD_GUI or 0x4000003A <= e.sym <= 0x40000045:
                     self.command(e.sym, bool(e.mod & sdl.KMOD_SHIFT))
                 else:
                     self.keys.down(e.sym, e.mod, self.zx.frame)
@@ -392,7 +409,7 @@ class Window:
 
     def command(self, sym, shift=False):
         """Cmd and a letter (or a function key): the window's own."""
-        c = {0x4000003A: 'l', 0x4000003B: 'p', 0x4000003C: 'm', 0x4000003D: 'd', 0x4000003E: 'r'}.get(sym) or (chr(sym) if sym < 128 else '')
+        c = {0x4000003A: 'l', 0x4000003B: 'p', 0x4000003C: 'm', 0x4000003D: 'd', 0x4000003E: 'r', 0x40000040: 'i'}.get(sym) or (chr(sym) if sym < 128 else '')
         button = self.zx.buttons.get(sym)                  # the machine's own come first: a Next has some on its side
         if button:
             self.pause(False)
@@ -409,6 +426,9 @@ class Window:
                 self.door.turn_away(self) if shift else self.door.let_in(self)
             else:
                 self.door.toggle()
+        elif c == 'i':
+            self.keys.let_go()
+            self.about = True
         elif c == 'r':
             self.zx.press_reset()
             self.pause(False)
@@ -459,7 +479,7 @@ class Window:
             if self.dropped:
                 path, self.dropped = self.dropped, None
                 open_file(self.zx, path, self)
-            if self.paused:
+            if self.paused or self.about:
                 self.draw()
                 self.events()
                 self.sd.SDL_Delay(15)
@@ -735,7 +755,8 @@ def open_file(zx, path, win=None):
 def quick_core():
     """A Next in real time wants the core built with `make quick`: once, the first time."""
     lib, stamp = OMSE / 'lib', OMSE / 'lib' / 'quick'
-    newest = max(f.stat().st_mtime for f in (OMSE / 'src').iterdir())
+    from next import SOURCES
+    newest = max(f.stat().st_mtime for f in SOURCES)
     if stamp.exists() and stamp.stat().st_mtime >= newest:
         return
     if not os.access(OMSE, os.W_OK) or (lib.exists() and not os.access(lib, os.W_OK)):
@@ -744,7 +765,7 @@ def quick_core():
     r = subprocess.run(['make', '-s', '-C', str(OMSE), 'quick', f'PYTHON={sys.executable}'], capture_output=True, text=True)
     if r.returncode:
         print("That didn't work (it needs clang), so it's the ordinary one: it may run slow.\n" + r.stderr[-400:])
-        subprocess.run(['make', '-s', '-B', '-C', str(OMSE)], capture_output=True)
+        subprocess.run(['make', '-s', '-B', '-C', str(OMSE), 'next'], capture_output=True)
 
 
 def keep(zx):
@@ -757,6 +778,42 @@ def keep(zx):
         print(f'Where you were is kept: --back comes back to it. ({LAST})')
     except OSError as e:
         print(f"Couldn't keep where you were: {e}")
+
+
+def about():
+    """What the About page says: whose this is, that there's no warranty, and where the licences are."""
+    import textwrap
+    has_next = (OMSE / 'src' / 'next').is_dir()
+    paras = ["omse: One More Spectrum Emulator\nhttps://github.com/imneme/omse-ai",
+             "Copyright (C) 2026 Melissa O'Neill. It was made by Fern, an AI agent with a persistent memory, after OMSE, which is "
+             "Melissa's. The Z80 is Andre Weissflog's.",
+             "It comes with ABSOLUTELY NO WARRANTY. It's free software, and you may pass it on, under the MIT License: LICENSE.txt."]
+    if has_next:
+        paras.append("Its Spectrum Next is a derivative work of the ZX Spectrum Next FPGA core and firmware, Copyright (C) 2020-2025 Victor "
+                     "Trucco, Fabio Belavenuto, Alvin Albrecht, Garry Lancaster and others, and it's under the GNU General Public License, "
+                     "version 3 or later: src/next/COPYING. There's no warranty for that either, and you may pass it on under that licence.")
+    paras.append('omse --boilerplate  prints all of it.\nAny key goes back to the Spectrum.')
+    return '\n\n'.join('\n'.join(textwrap.fill(line, W // 8 - 2) for line in p.split('\n')) for p in paras)
+
+
+def boilerplate():
+    """Everybody's terms, for omse --boilerplate."""
+    parts = [about().rsplit('\n\n', 1)[0], '=' * 72 + '\nLICENSE.txt', (OMSE / 'LICENSE.txt').read_text().strip()]
+    if (OMSE / 'src' / 'next').is_dir():
+        parts += ['=' * 72 + '\nThe Spectrum Next', """This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program. If not, see <https://www.gnu.org/licenses/>.""",
+                  f'You did receive one, and here it is:\n{OMSE / "src" / "next" / "COPYING"}\n\nThe source is all in {OMSE}\nand at https://github.com/imneme/omse-ai']
+    parts += ['=' * 72 + '\nNOTICES.txt', (OMSE / 'NOTICES.txt').read_text().strip()]
+    return '\n\n'.join(parts)
 
 
 def main(argv=None):
@@ -775,7 +832,10 @@ def main(argv=None):
     a.add_argument('--invite', metavar='HOST', help=f'open the other door on HOST too, by ssh, at port {AWAY} there')
     a.add_argument('--scale', type=int, default=3, help='how big (default 3)')
     a.add_argument('--silent', action='store_true', help='no sound')
+    a.add_argument('--boilerplate', action='store_true', help='whose it all is, and the licences')
     o = a.parse_args(argv)
+    if o.boilerplate:
+        return print(boilerplate())
     if o.file and not Path(o.file).exists():
         sys.exit(f'{o.file}: no such file')
     if o.back:
@@ -800,9 +860,11 @@ def main(argv=None):
         except OSError as e:
             print(f'No second door: port {o.port} is taken ({e.strerror}). --port picks another.')
     win = Window(zx, 'ZX Spectrum Next' if o.nx else 'ZX Spectrum', o.scale, not o.silent, door)
-    print(f'{CMD}+L (or F1) look!   {CMD}+P (F2) pause   {CMD}+M (F3) sound   {CMD}+D (F4) the other door   {CMD}+R (F5) reset')
+    print(f'{CMD}+L (or F1) look!   {CMD}+P (F2) pause   {CMD}+M (F3) sound   {CMD}+D (F4) the other door   {CMD}+R (F5) reset   {CMD}+I (F7) about')
     if o.nx:
         print(f'The buttons on its side: {CMD}+4 reset   {CMD}+1 (F6) hard reset   {CMD}+9 (F9) NMI   {CMD}+0 (F10) DRIVE')
+    if o.nx:
+        print('The Next is free software under the GNU GPL, version 3 or later, with no warranty: omse --boilerplate')
     if door:
         print(f"The other door is on this machine only: 127.0.0.1:{o.port}. "
               + ('Anybody on it can come straight in.' if o.open else 'Whoever comes will knock.'), flush=True)

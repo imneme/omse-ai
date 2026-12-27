@@ -8,7 +8,7 @@
 ; The scene is defined once in pv2_scene.py (data: pv2_data.inc); the VHDL's picture is build/pv2-vhdl.png.
 ; Writes the sprite RAMs, the Layer 2 screen NR 12 names, the ULA screen, palette entries and the copper;
 ; the key's soft reset puts the machine back. Hatch Fern, Fri 06 Nov 2026.
-TAPEID  equ 92                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 92                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 L2PORT  equ 0x123B

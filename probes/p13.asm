@@ -4,7 +4,7 @@
 ; Reads 1F, 37 and DF with NR 05 as it was, with both sticks Sinclair 2, and with Kempston 1 and Kempston 2, then
 ; puts NR 05 back (keeping its 50/60 Hz and scandoubler bits throughout, so the display doesn't change).
 ; Leave the joysticks alone while it runs. Hart's-tongue Fern, Fri 06 Nov 2026.
-TAPEID  equ 13                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 13                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 res13   equ BUF                 ; 3 settings x 3 ports

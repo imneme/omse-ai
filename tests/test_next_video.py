@@ -1,3 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Tests of the Next. Copyright (C) 2026 Melissa O'Neill; written by Fern. It's part of omse-ai's Spectrum Next, which
+# is a derivative work of the ZX Spectrum Next FPGA core, 3.02.02
+# (https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA), by Victor Trucco, Fabio Belavenuto, Alvin Albrecht and
+# others, and is under the GPL as a whole. What's ours in this file you may have under the MIT License as well
+# (LICENSE.txt).
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+# License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+# version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. src/next/COPYING is the License, in full.
 """The Next's picture: palettes, the ULA's modes, Layer 2 and the mixer, against a model from the VHDL.
 
 The video foil (Hatch Fern): every scene is set up the same way on the machine and on nextvideo.Video
@@ -228,7 +240,7 @@ class ModelSense(unittest.TestCase):
 
     def test_the_model_draws_what_her_next_drew(self):
         """The photos from a real Next: PV2's strip stops after sprite 104 (whc 191); PV5's strips after 28, 78 and 104;
-        PV6's rows draw 0, 2, 2, 3, 2, 2, 2 small squares (readings-sitting2/3/4)."""
+        PV6's rows draw 0, 2, 2, 3, 2, 2, 2 small squares (probes/README.md)."""
         probes = PROBES
         if not (probes / 'pv6_scene.py').exists():
             self.skipTest(NO_PROBES)

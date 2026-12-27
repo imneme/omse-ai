@@ -1,6 +1,6 @@
 # The Spectrum Next: bring your own sources
 
-omse-ai's Spectrum Next (`next.py`, over `src/nextcore.cpp`) needs none of these to build or to run most of its tests. Two kinds of test reach for files that aren't in this repository, and each skips, saying which, when they're missing. Two more settings point at files that now ship here, and default to them.
+omse-ai's Spectrum Next (`next.py`, over `src/next/nextcore.cpp`) needs none of these to build or to run most of its tests. Two kinds of test reach for files that aren't in this repository, and each skips, saying which, when they're missing. Two more settings point at files that now ship here, and default to them.
 
 | Setting | What | Needed for |
 |---|---|---|
@@ -30,7 +30,7 @@ git -C ZX_Spectrum_Next_FPGA checkout 20d34a5220e0d310a99b9fdee6e7133f023de9f2  
 export OMSE_AI_NEXT_VHDL="$PWD/ZX_Spectrum_Next_FPGA/cores/zxnext"
 ```
 
-Citations in the code and tests, such as `zxnext:5789` or `zxula.vhd:583`, are line numbers in that commit's files under `cores/zxnext/src/`. The core is by Victor Trucco, Fabio Belavenuto and Alvin Albrecht, with contributions from many others (its `changelog.md` and file headers), under GPL v3 (`cores/zxnext/COPYING`). omse-ai's Next was written by reading it. None of it is copied here.
+Citations in the code and tests, such as `zxnext:5789` or `zxula.vhd:583`, are line numbers in that commit's files under `cores/zxnext/src/`. The core is by Victor Trucco, Fabio Belavenuto and Alvin Albrecht, with contributions from many others (its `changelog.md` and file headers), under GPL v3 (`cores/zxnext/COPYING`). omse-ai's Next was written by reading it, and is a derivative work of it, under the same licence (README.md, "Licences"). The tests quote a few short pieces of it, to check that the lines they cite still say so.
 
 ## The survey
 

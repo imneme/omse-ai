@@ -1,5 +1,5 @@
 ; P-V5 THE BUDGET RULER. One photograph of three strips of overlapping sprites, each a palette step, so the
-; colours stop changing where the sprite renderer's line runs out (VIDEO-NOTES, P-V5):
+; colours stop changing where the sprite renderer's line runs out (README.md, P-V5):
 ;   top:    sprites 10-41 at 4x, 8 px apart;   middle: sprites 42-95 at 2x, 4 px apart;
 ;   bottom: sprites 96-127 at 8x, 8 px apart (exactly P-V2's strip).
 ; All 128 sprite slots are written (the others invisible), so no leftover sprite can take any line's time.
@@ -9,7 +9,7 @@
 ; soft reset puts back the rest. Hatch Fern, Fri 06 Nov 2026.
         include "probe.inc"
 
-TAPEID  equ 95                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 95                ; the photo beep's tape ID (beep.inc)
 SPRSEL  equ 0x303B
 status  equ VARS+8
 s83     equ VARS+9

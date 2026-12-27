@@ -1,6 +1,6 @@
 ; PCF: NR 0x03 and config mode. NEXT-MACHINE.md §9 D-1, as a careful tape with Melissa O'Neill's go-ahead (a hang is fine;
 ; nothing that can harm the machine or the card). Hart's-tongue Fern, Fri 06 Nov 2026. Expectations with the VHDL
-; lines in NOTES.md under "PCF". Checked against Rustyback Fern's TAPE-REVIEW-CHECKLIST.md.
+; lines in README.md under "PCF". Checked, for safety, by Rustyback Fern.
 ;
 ;   D-1  nextreg.txt: NR 0x03 type "000 = Configuration mode". The VHDL: bits 2:0 = 111 enter config mode, 000 leaves
 ;        it as it is, 001-100 leave it (zxnext:5084-5089). In config mode, with MMU0/1 on the ROM, 0x0000-0x3FFF is
@@ -16,7 +16,7 @@
 ; else happens, and before the closing soft reset. NR 0x04 is write-only, so it stays at 0x30: it matters only in
 ; config mode, and the firmware sets it at every boot.
 
-TAPEID  equ 72                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 72                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 V       equ VARS+0x20

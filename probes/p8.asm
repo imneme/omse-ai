@@ -8,7 +8,7 @@
 ;      (were it the same memory, the ULA's whole top third would change pattern).
 ; Layer 2 is clipped to rows 0-63 (bank 5 only) so banks 6 and 7 are never touched. Second key: Layer 2 off.
 ; Hart's-tongue Fern, Fri 06 Nov 2026.
-TAPEID  equ 8                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 8                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 L2PORT  equ 0x123B

@@ -1,3 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This is a derivative work of the ZX Spectrum Next FPGA core, 3.02.02
+# (https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA), Copyright (C) 2020-2025 Victor Trucco, Fabio Belavenuto,
+# Alvin Albrecht and others, and is changed from it: rewritten in Python, as something to test a model against, in
+# November 2026. The changes are Copyright (C) 2026 Melissa O'Neill, and were made by Fern. It follows the original
+# closely, step by step in places, so all of it is under the GPL, and no part is offered under any other licence.
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+# License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+# version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. src/next/COPYING is the License, in full.
 """The Spectrum Next as its documents say it is: reference data for the foil.
 
 Written by Loam Fern from the core 3.02.02 VHDL and Hart's-tongue Fern's survey,
@@ -579,7 +591,7 @@ class Contention:
 
 # +3 timing (gap #5): WAIT, not a stretched clock (zxula.vhd:600; window 582-583
 # with the hc_adj(3:1) = "000" term: hc(3:0) in 3..14, 15, 0). T80N holds T2
-# while WAIT_n = 0 at the edge ending T2 (Strobe, z80n/NOTES.md:206-208); that
+# while WAIT_n = 0 at the edge ending T2 (Strobe, the Z80N's notes); that
 # edge ends the even pixel p = T1's pixel + 3, so a memory cycle (MREQ low at T2)
 # waits once for each consecutive even p, p+2, ... with p & 15 in P3_WAIT.
 # Internal T-states and I/O never wait. By T1's phase 1,3,...,15: 7,6,5,4,3,2,1,0,

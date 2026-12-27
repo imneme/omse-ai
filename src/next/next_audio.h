@@ -1,3 +1,20 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This is a derivative work of audio/turbosound.vhd, soundrive.vhd and audio_mixer.vhd in the ZX Spectrum Next FPGA
+// core, 3.02.02 (https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA), Copyright (C) 2020 Fabio Belavenuto, Alvin
+// Albrecht and Victor Trucco, and is changed from it: rewritten in C++, as a model to run on a computer, in November
+// and December 2026. The changes are Copyright (C) 2026 Melissa O'Neill, and were made by Fern. It follows the
+// original closely, step by step in places, so all of it is under the GPL, and no part is offered under any other
+// licence.
+//
+// This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+// License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+// version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+// warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. src/next/COPYING is the License, in full.
+//
+// Its AY and YM are after audio/ym2149.vhd there, "A simulation model of YM2149", Copyright (c) MikeJ, January 2005,
+// whose own licence is in NOTICES.txt.
+
 // next_audio.h: the Spectrum Next's sound, as core 3.02.02 makes it. Slide Fern, 6 Nov 2026.
 //
 // Three AY/YM chips (audio/ym2149.vhd) under TurboSound (audio/turbosound.vhd), four 8-bit DACs (audio/soundrive.vhd),
@@ -10,7 +27,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
-#include "audio_bias.h"
+#include "../audio_bias.h"
 
 namespace nextaudio {
 

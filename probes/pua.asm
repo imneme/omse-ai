@@ -1,6 +1,6 @@
 ; PUA: the ESP's UART clock. NEXT-MACHINE.md §9 D-6, as a careful tape with Melissa O'Neill's go-ahead (read-only AT commands
 ; only; nothing stored in the ESP; nothing network-facing). Hart's-tongue Fern, Fri 06 Nov 2026. Expectations in
-; NOTES.md under "PUA". Checked against Rustyback Fern's TAPE-REVIEW-CHECKLIST.md (ESP and Pi lines).
+; README.md under "PUA". Checked, for safety, by Rustyback Fern (ESP and Pi lines).
 ;
 ;   D-6  ports.txt's example: "If the system is hdmi ... Fsys = 27000000", prescaler 234 for 115200. The VHDL: the UART
 ;        runs on the system clock (i_CLK_28, zxnext:3316), 28.0 MHz in video setting 0, which HDMI uses; the core's
@@ -12,7 +12,7 @@
 ; break, no flow control, no NR 0xA0, 0x0B, 0xA8 or 0xA9 writes, no E7 except one OUT of FF (deselect all). It ends
 ; with the prescaler at 243 (the core's own power-on value), 8N1, the FIFOs empty, the select as it was.
 
-TAPEID  equ 73                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 73                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 UTX     equ 0x133B              ; status (read), Tx byte (write)

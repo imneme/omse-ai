@@ -1,3 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Tests of the Next. Copyright (C) 2026 Melissa O'Neill; written by Fern. It's part of omse-ai's Spectrum Next, which
+# is a derivative work of the ZX Spectrum Next FPGA core, 3.02.02
+# (https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA), by Victor Trucco, Fabio Belavenuto, Alvin Albrecht and
+# others, and is under the GPL as a whole. What's ours in this file you may have under the MIT License as well
+# (LICENSE.txt).
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+# License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+# version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. src/next/COPYING is the License, in full.
 """The foil's own reference, checked: nextref.py against the sources it cites.
 
 These run without any machine. They keep the reference honest: every line it
@@ -113,7 +125,7 @@ class Tables(unittest.TestCase):
             self.assertEqual(ref.all_ram_mmu(cfg), pages, f'configuration {cfg:02b}')
 
     @unittest.skipUnless(VHDL.exists(), NO_VHDL)
-    def test_all_ram_arithmetic_is_transcribed(self):
+    def test_the_vhdl_still_says_so_all_ram(self):
         text = '\n'.join(vhdl_lines()[4564:4572])        # zxnext:4565-4572
         self.assertIn('MMU0 <= X"0" & (port_1ffd_reg(2) or port_1ffd_reg(1)) & "00" & \'0\'', text)
         self.assertIn('MMU6 <= X"0" & (not(port_1ffd_reg(2)) and port_1ffd_reg(1)) & "11" & \'0\'',
@@ -200,7 +212,7 @@ class Tables(unittest.TestCase):
             self.assertEqual(c.run(q, v, ev), classic(q, v, ev), f'q={q} v={v} {ev}')
 
     @unittest.skipUnless(VHDL.exists(), NO_VHDL)
-    def test_contention_window_is_transcribed(self):
+    def test_the_vhdl_still_says_so_contention(self):
         ula = (ref.SOURCES / 'src/video/zxula.vhd').read_text().splitlines()
         self.assertIn('hc_adj <= i_hc(3 downto 0) + 1;', ula[581])
         self.assertIn('(hc_adj(3 downto 2) /= "00")', ula[582])
@@ -257,7 +269,7 @@ class Tables(unittest.TestCase):
         self.assertEqual(c.run(453, 191, [(0x4000, 3)]), 3)            # row 192
 
     @unittest.skipUnless(VHDL.exists(), NO_VHDL)
-    def test_p3_wait_model_is_transcribed(self):
+    def test_the_vhdl_still_says_so_p3_wait(self):
         """The +3 WAIT term and its path into the T80N, as the model above reads them."""
         ula = (ref.SOURCES / 'src/video/zxula.vhd').read_text().splitlines()
         self.assertIn('''(hc_adj(3 downto 1) = "000" and i_timing_p3 = '1'))''', ula[582])

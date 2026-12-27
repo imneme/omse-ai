@@ -2,11 +2,11 @@
 ; copper sets Layer 2's resolution and palette offset (NR 0x70), bank (NR 0x12), scroll (NR 0x17, NR 0x16)
 ; and whether it shows (NR 0x69 b7), over one image in banks 8-10: byte (y, x) = (y + x / 4) & FF. It asks:
 ; does resolution 11 draw as 10 (640x256x4)? Is a bank range past SRAM's end transparent? Does a Y scroll
-; with row + scroll >= 384 read rows 192 and up (bank + 3) rather than wrapping twice? (VIDEO-NOTES, P-V4.)
+; with row + scroll >= 384 read rows 192 and up (bank + 3) rather than wrapping twice? (README.md, P-V4.)
 ; Touches no memory but banks 8-10. The scene is defined once in pv4_scene.py (data: pv4_data.inc); the
 ; VHDL's picture is build/pv4-vhdl.png. Writes palettes, Layer 2 banks 8-10, the ULA screen and the copper;
 ; NR 0x83 is put back, and the key's soft reset puts the rest back. Hatch Fern, Fri 06 Nov 2026.
-TAPEID  equ 94                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 94                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 L2PORT  equ 0x123B

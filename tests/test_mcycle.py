@@ -5,7 +5,7 @@ t80n.vhd 1738-1748), and floooh's z80.h shows a machine cycle's start on its pin
 does I/O: an internal cycle (JR's 5 T, ADD HL's 4 + 3, DJNZ, the (IX+d) cycles, the block instructions' repeats)
 can't be seen. z80_mcycle_end(cpu) says it: true after the tick that ended a machine cycle.
 
-These tests hold it, tick by tick, to tests/mcref.py, the T80N's machine cycles transcribed from t80n_mcode.vhd:
+These tests hold it, tick by tick, to tests/mcref.py, the T80N's machine cycles as t80n_mcode.vhd has them:
 every unprefixed, CB, ED (the Z80N's included), DD/FD and DD/FD CB opcode, each condition both ways, the repeats
 running and ending, the three interrupt modes, the NMI and HALT; with waits too (a held T2 is never an end); and
 with the z80n flag off (the Zilog instructions divide the same way).

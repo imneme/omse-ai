@@ -1,12 +1,27 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This is a derivative work of the ZX Spectrum Next FPGA core, 3.02.02
+// (https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA), Copyright (C) 2020-2025 Victor Trucco, Fabio Belavenuto,
+// Alvin Albrecht and others, and is changed from it: rewritten in C++, as a model to run on a computer, in November
+// and December 2026. The changes are Copyright (C) 2026 Melissa O'Neill, and were made by Fern. It follows the
+// original closely, step by step in places, so all of it is under the GPL, and no part is offered under any other
+// licence.
+//
+// This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+// License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+// version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+// warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. src/next/COPYING is the License, in full.
+
 // nextcore.cpp: a headless ZX Spectrum Next (core 3.02.02), as a C library for Python (next.py).
 //
 // Ratio Fern, Fri 6 Nov 2026, for omse-ai's Next (led by Tally Fern; design DESIGN.md, Speccy-Zone Fern's review;
 // reference machine/NEXT-MACHINE.md by Hart's-tongue Fern, every claim cited to the VHDL of core 3.02.02, whose
 // authors are Alvin Albrecht, Victor Trucco and Fabio Belavenuto). Citations below are to that reference ("ref §")
-// and through it to the VHDL. Nothing here is copied from the VHDL: it's a model of what the reference says it does.
+// and through it to the VHDL. No code is copied, but this is a faithful model and not an independent design: it does
+// what the hardware does at each clock, so its parts follow the original's, state by state in places.
 //
-// A machine of its own beside zxcore.cpp's 48K/128 (which this file doesn't touch). It shares z80.h (whose
-// implementation lives in zxcore.cpp's translation unit) and sdcard.h; the Next's AYs are next_audio.h's own.
+// A machine of its own beside zxcore.cpp's 48K/128 (which this file doesn't touch), in a library of its own. They
+// share z80.h and sdcard.h; the Next's AYs are next_audio.h's own.
 //
 // Time: one tick is one cycle of the 28 MHz master clock (ref §0.1). The CPU clock is made from it: at 3.5 MHz
 // phase-locked to the ULA's counter hc_ula (a T-state is two hc_ula counts; contention holds the clock high for
@@ -28,8 +43,9 @@
 #include "next_dma.h"                  // the zxnDMA (Kelp Fern)
 #include "next_serial.h"               // the UARTs, the I2C bus and its optional DS1307 (Ratio Fern)
 #include <array>
-#include "z80.h"
-#include "sdcard.h"
+#define CHIPS_IMPL                     // (this library has its own copy of the Z80: zxcore.cpp's is in the other)
+#include "../z80.h"
+#include "../sdcard.h"
 
 #include <cstdint>
 #include <cstdlib>

@@ -1,7 +1,7 @@
 ; PNM: the NMI flags in NR 0x02, and the copper clearing them. NEXT-MACHINE.md §9 D-8 and D-7, as a careful tape
 ; with Melissa O'Neill's go-ahead (a hang is fine; nothing that can harm the machine or the card). Hart's-tongue Fern,
-; Fri 06 Nov 2026. Expectations with the VHDL lines in NOTES.md under "PNM". Checked against Rustyback Fern's
-; TAPE-REVIEW-CHECKLIST.md: no port with low byte E7 or EB except one OUT of FF to E7 (deselect all), no NR 0x10, no
+; Fri 06 Nov 2026. Expectations with the VHDL lines in README.md under "PNM". Checked, for safety, by Rustyback Fern
+; before it ran: no port with low byte E7 or EB except one OUT of FF to E7 (deselect all), no NR 0x10, no
 ; reset bits, NR 0x02 bit 7 always written 0, the copper's one MOVE is to register 0x02 with value 0x00.
 ;
 ;   D-8  NR 0x02 bits 3/2 set the multiface/divMMC NMI flag on any write while the NMI machine is idle
@@ -14,7 +14,7 @@
 ; Order matters: the enables go off first, the flags are cleared (by the copper, then by the CPU to be sure) before
 ; NR 0x06 is put back, so no pending flag can meet a restored enable.
 
-TAPEID  equ 71                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 71                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 V       equ VARS+0x20

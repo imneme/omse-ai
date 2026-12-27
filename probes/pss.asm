@@ -1,7 +1,7 @@
 ; PSS: "second sources". One tape for the open disagreements in Rustyback Fern's second-sources reading section 1.1
 ; (Rustyback Fern's reading of the Next manual and wiki against core 3.02.02) that aren't DMA (Kelp's)
 ; or sprite flags (Hatch's PV2). Hart's-tongue Fern, Fri 06 Nov 2026. Expectations, with the VHDL lines,
-; in NOTES.md under "PSS".
+; in README.md under "PSS".
 ;
 ; Photo 1, numbers:
 ;   item 7   NR 0xC8 records nothing for a disabled ULA or line interrupt
@@ -17,7 +17,7 @@
 ; Interrupts are off throughout (probe.inc). Everything this changes is put back before the photos, and the
 ; ending is a soft reset; the two palette entries it borrows (which a soft reset keeps) are put back first.
 
-TAPEID  equ 77                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 77                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 BANKM   equ 0x5B5C              ; NextZXOS's copy of port 7FFD

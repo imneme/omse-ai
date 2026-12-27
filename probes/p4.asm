@@ -3,7 +3,7 @@
 ; cycle, writes vanish, and a read returns the last byte the SRAM gave the CPU (zxnext.vhd:3019-3020, 3113, 1824;
 ; zxnext_top_issue4.vhd:1219-1233). For LD A,(nn) that's nn's own high byte, the instruction's last fetch.
 ; Hart's-tongue Fern, Fri 06 Nov 2026.
-TAPEID  equ 4                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 4                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 sums    equ BUF                 ; 4 x 16-bit

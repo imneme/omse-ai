@@ -1,3 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The Next class. Copyright (C) 2026 Melissa O'Neill; written by Fern. It's part of omse-ai's Spectrum Next, which is a
+# derivative work of the ZX Spectrum Next FPGA core, 3.02.02 (https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA),
+# by Victor Trucco, Fabio Belavenuto, Alvin Albrecht and others, and is under the GPL as a whole. What's ours in this
+# file you may have under the MIT License as well (LICENSE.txt).
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+# License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+# version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. src/next/COPYING is the License, in full.
 """next.py: a Spectrum Next (core 3.02.02) for Python, over nextcore.cpp. The contract is DESIGN.md §9 and §9.1,
 written for the build and not yet in this repository: what the tests drive and the core implements.
 
@@ -17,10 +28,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import nextboot
+
 HERE = Path(__file__).resolve().parent
-LIB_PATH = HERE / 'lib' / ('libzxcore.dylib' if sys.platform == 'darwin' else 'libzxcore.so')
-SOURCES = sorted(p for p in (HERE / 'src').iterdir() if p.suffix in ('.cpp', '.h', '.inc'))   # all of src/, so a
-                                                                                       # new header can't be missed
+LIB_PATH = HERE / 'lib' / ('libnextcore.dylib' if sys.platform == 'darwin' else 'libnextcore.so')
+SOURCES = sorted(p for d in ('src', 'src/next') for p in (HERE / d).iterdir()    # all of both, as make has it, so a
+                 if p.suffix in ('.cpp', '.h', '.inc') and p.name != 'zxcore.cpp')   # new header can't be missed
 TIMINGS = {'48k': 1, '128k': 2, 'p3': 3, 'pentagon': 4}
 REG_NAMES = ['pc', 'sp', 'af', 'bc', 'de', 'hl', 'ix', 'iy', "af'", "bc'", "de'", "hl'", 'ir', 'im', 'iff1', 'iff2']
 
@@ -33,7 +46,8 @@ def _load_lib():
         return _lib
     newest = max(f.stat().st_mtime for f in SOURCES if f.exists())
     if not LIB_PATH.exists() or LIB_PATH.stat().st_mtime < newest:
-        r = subprocess.run(['make', '-s', '-C', str(HERE)], capture_output=True, text=True)
+        r = subprocess.run(['make', '-s', '-B', '-C', str(HERE), 'next'], capture_output=True, text=True)      # (-B: make
+                                                                                    # goes by whole seconds)
         if r.returncode != 0 or not LIB_PATH.exists():
             raise RuntimeError(f'could not build {LIB_PATH.name} with make in {HERE}:\n{r.stdout}{r.stderr}')
     lib = ctypes.CDLL(str(LIB_PATH))
@@ -76,98 +90,6 @@ def _load_lib():
     return lib
 
 
-# ---- boot='fast': what the Next's firmware does between its menu and the soft reset (NEXT-MACHINE.md §7.2 steps 4-7),
-# from the distribution's own files, read at run time and never shipped: MENU.DEF's line for the machine, CONFIG.INI's
-# settings, and the ROM images. The arithmetic is the firmware's (tbblue/src/firmware/app/src/boot.c: load_roms 86-176,
-# init_registers 279-407, the handover 548-598; settings and defaults config.c 25-124).
-
-# CONFIG.INI's keys, in the firmware's order, with its defaults (config.c 93-124)
-NEXT_SETTINGS = dict(scandoubler=1, **{'50_60hz': 0}, timex=1, psgmode=1, intsnd=1, stereomode=0, turbosound=1,
-                     divmmc=0, mf=0, joystick1=1, joystick2=3, ps2=1, dma=0, scanlines=0, turbokey=1, default=0,
-                     timing=8, keyb_issue=0, divports=1, dac=1, ay48=0, uart_i2c=1, kmouse=1, ulaplus=1, hdmisound=1,
-                     beepmode=0, buttonswap=0, mousedpi=1, espreset=0)
-# Each timing's personality: MENU.DEF's first line of that mode (mode 0 48K, 1 128K, 2 +3, 3 Pentagon)
-NEXT_MENU = {'p3': 'ZX Spectrum Next (standard)', '48k': 'ZX Spectrum 48K', '128k': 'ZX Spectrum 128k',
-             'pentagon': 'Pentagon 128K'}
-
-
-def next_roms_dir(roms=None):
-    """The distribution's machines/next folder: roms=, else $OMSE_AI_NEXT_ROMS."""
-    d = roms or os.environ.get('OMSE_AI_NEXT_ROMS')
-    if not d or not os.path.isfile(_ci(d, 'MENU.DEF') or ''):
-        raise FileNotFoundError("boot='fast' needs the Next's distribution: pass roms= or set OMSE_AI_NEXT_ROMS to its "
-                                "machines/next folder (with MENU.DEF, CONFIG.INI and the ROMs)")
-    return d
-
-
-def _ci(d, name):
-    """A file in d, matched without regard to case (the SD card's FAT doesn't care; MENU.DEF says enNextMF.rom)."""
-    if not os.path.isdir(d):
-        return None
-    for f in os.listdir(d):
-        if f.lower() == name.lower():
-            return os.path.join(d, f)
-    return None
-
-
-def next_settings(d, **override):
-    """CONFIG.INI's settings over the firmware's defaults, then any overrides."""
-    st = dict(NEXT_SETTINGS)
-    path = _ci(d, 'CONFIG.INI')
-    if path:
-        for line in open(path, encoding='latin-1'):
-            k, eq, v = line.strip().partition('=')
-            if eq and k in st and v.strip().isdigit():
-                st[k] = int(v)
-    st.update(override)
-    return st
-
-
-def next_menu(d, title):
-    """MENU.DEF's line by title: (mode, rom, divmmc_rom, mf_rom); '' for a ROM not named, None for <none>."""
-    for line in open(_ci(d, 'MENU.DEF'), encoding='latin-1'):
-        if line.startswith('menu='):
-            f = [x.strip() for x in line[5:].strip().split(',')]
-            if f[0] == title:
-                f += [''] * 6
-                none = lambda x: None if x.startswith('<none>') else x
-                return int(f[1]), f[3], none(f[4]), none(f[5])
-    raise ValueError(f'MENU.DEF has no line {title!r}')
-
-
-def next_firmware_state(mode, st, divmmc_rom, mf_rom):
-    """The registers the firmware writes, as (reg, value) in its order, and the multiface type (boot.c 86-176, 279-407,
-    548-573: a ROM named on the menu line forces divMMC or the multiface on; <none> forces it off)."""
-    st = dict(st)
-    if mf_rom is None: st['mf'] = 0
-    elif mf_rom: st['mf'] = 1
-    if divmmc_rom is None: st['divmmc'] = 0
-    elif divmmc_rom: st['divmmc'] = 1
-    mftype = 0
-    if st['mf']:
-        mftype = {0: 3, 1: 1, 2: 0, 3: 1}[mode]
-        if mf_rom and mf_rom.lower().startswith(('mf128v1', 'mf128v12')): mftype = 2   # MF128 87.1 / 87.12
-    j1, j2 = st['joystick1'], st['joystick2']
-    nr05 = (j1 & 3) << 6 | (j2 & 3) << 4 | (8 if j1 & 4 else 0) | (4 if st['50_60hz'] else 0) | \
-        (2 if j2 & 4 else 0) | (1 if st['scandoubler'] else 0)
-    nr06 = (st['psgmode'] & 3) | (0x80 if st['turbokey'] else 0) | (0x40 if st['beepmode'] else 0) | \
-        (0x10 if st['divmmc'] else 0) | (0x08 if st['mf'] else 0) | (0x04 if st['ps2'] else 0)
-    nr08 = (0x20 if st['stereomode'] else 0) | (0x10 if st['intsnd'] else 0) | (0x08 if st['dac'] else 0) | \
-        (0x04 if st['timex'] else 0) | (0x02 if st['turbosound'] else 0) | (0x01 if st['keyb_issue'] else 0)
-    nr09 = (st['scanlines'] & 3) | (0 if st['hdmisound'] else 0x04)
-    nr0a = (st['mousedpi'] & 3) | (0x08 if st['buttonswap'] else 0) | (0x10 if st['divmmc'] else 0) | mftype << 6
-    hw3 = (1 if st['ulaplus'] else 0) | (2 if st['dma'] else 0)          # bit 7 = 0: kept through soft resets
-    hw2 = 0xFF if st['dac'] else 0x01
-    hw1 = (0x09 if st['divports'] else 0) | (0x02 if st['mf'] else 0) | (0x14 if st['uart_i2c'] else 0) | \
-        (0x20 if st['kmouse'] else 0)
-    hw0 = {0: 0xC0, 1: 0xC2, 2: 0xDA, 3: 0xC6}[mode]
-    if mode == 0 and not st['ay48']: hw2 &= 0xFE
-    if mode == 3: hw2 &= 0xFB
-    regs = [(0x05, nr05), (0x06, nr06), (0x08, nr08), (0x09, nr09), (0x0A, nr0a),
-            (0x82, hw0), (0x83, hw1), (0x84, hw2), (0x85, hw3)]
-    return regs, st
-
-
 _RGB9 = None
 
 
@@ -203,13 +125,8 @@ class Next:
         if timing not in TIMINGS:
             raise ValueError(f'timing must be one of {sorted(TIMINGS)}')
         if boot == 'fast':
-            d = next_roms_dir(roms)
-            mode, rom, div_rom, mf_rom = next_menu(d, NEXT_MENU[timing])
-            over = dict(settings or {})
-            if hz is not None:
-                over['50_60hz'] = 1 if hz == 60 else 0
-            regs, st = next_firmware_state(mode, next_settings(d, **over), div_rom, mf_rom)
-            hz = 60 if st['50_60hz'] else 50
+            firmware = nextboot.Firmware(roms, timing, hz, settings, speed & 3)
+            hz = firmware.hz
         self.lib = _load_lib()
         # (fast: the timing and Hz are in effect from the start, as they are by the firmware's pause before its soft
         # reset, which spans several frame syncs; boot.c 584-585)
@@ -220,67 +137,15 @@ class Next:
         self.bram5 = (ctypes.c_uint8 * 16384).from_address(self.lib.zxn_bram5(self.z))
         self.bram7 = (ctypes.c_uint8 * 8192).from_address(self.lib.zxn_bram7(self.z))
         if boot == 'bare' and palette == 'loader':     # power-on with the loader's palettes, for pictures (§9.1 (13))
-            self._loader_palette()
+            nextboot.loader_palette(self)
             self.nr_write(0x43, 0x00)                  # (the soft reset would clear it; keep the power-on registers)
             self.nr_write(0x40, 0x00)
         self._firmware = None                          # (what the fast boot loads and writes: kept for a hard reset)
         if boot == 'fast':
-            self._firmware = self._read_firmware(d, mode, rom, div_rom, mf_rom, st), regs, mode, speed & 3
-            self._fast_boot()
+            self._firmware = firmware
+            firmware.start(self)
         if rtc is not False:                           # the RTC, set as the machine starts (§9.1 (18) j)
             self.i2c_rtc(None if rtc == 'host' else rtc)
-
-    LOADER_COLOURS = [0x00, 0x02, 0xA0, 0xA2, 0x14, 0x16, 0xB4, 0xB6, 0x00, 0x03, 0xE0, 0xE7, 0x1C, 0x1F, 0xFC, 0xFF]
-
-    def _loader_palette(self):
-        """What the boot ROM's loader writes before anything else runs (fw/loader/src/vdp.c vdp_init): the ULA's
-        first palette, inks 0-127 and papers 128-255 in repeating 16-colour blocks; Layer 2's and the sprites' first
-        palettes ordered. It leaves NR 0x43 at 0x20."""
-        for base in (0, 128):
-            self.nr_write(0x40, base)
-            for _ in range(8):
-                for c in self.LOADER_COLOURS:
-                    self.nr_write(0x41, c)
-        for sel in (0x10, 0x20):
-            self.nr_write(0x43, sel)
-            self.nr_write(0x40, 0)
-            for c in range(256):
-                self.nr_write(0x41, c)
-
-    def _read_firmware(self, d, mode, rom, div_rom, mf_rom, st):
-        """The ROM images load_roms (boot.c 86-176) puts in the SRAM, from the folder d: [(address, bytes)]."""
-        images = []
-        def load(name, page16, blocks, blocklen):     # through NR 0x04's window in the firmware; straight in here
-            path = _ci(d, name)
-            if not path:
-                raise FileNotFoundError(f"boot='fast' wants {name} in {d}")
-            data = open(path, 'rb').read()
-            for b in range(blocks):
-                chunk = data[b * blocklen:(b + 1) * blocklen]
-                if len(chunk) != blocklen:
-                    raise ValueError(f'{name} is too short for {blocks} block(s) of {blocklen}')
-                images.append(((page16 + b) * 16384, chunk))
-        if st['divmmc']:                               # divMMC 8K to 16K page 4, the multiface 8K to page 5, the
-            load(div_rom or 'esxmmc.bin', 4, 1, 8192)  # ROM to pages 0-3
-        if st['mf']:
-            load(mf_rom or {0: 'mf1.rom', 1: 'mf128.rom', 2: 'mf3.rom', 3: 'mf128.rom'}[mode], 5, 1, 8192)
-        load(rom, 0, {0: 1, 2: 4}.get(mode, 2), 16384)
-        return images
-
-    def _fast_boot(self):
-        images, regs, mode, speed = self._firmware
-        self._loader_palette()                         # the boot ROM's loader runs first (§9.1 (13))
-        self.nr_write(0x07, 3)                         # the firmware's start: 28 MHz, NR 0x06 = 0xA0, the boot ROM off
-        self.nr_write(0x06, 0xA0)                      # (boot.c 445-460; NR 0x03 = 0 stays in config mode)
-        self.nr_write(0x03, 0x00)
-        for at, chunk in images:
-            self.sram[at:at + len(chunk)] = chunk
-        for reg, v in regs:                            # init_registers (boot.c 279-407)
-            self.nr_write(reg, v)
-        self.nr_write(0x03, 0x80 | (mode + 1) << 4 | (mode + 1))   # the handover (boot.c 581-598)
-        self.nr_write(0x02, 0x01)
-        if speed:
-            self.nr_write(0x07, speed)
 
     def __del__(self):
         if getattr(self, 'z', None):
@@ -293,7 +158,7 @@ class Next:
         is done again too, so it comes up as it first did; a bare one is left as at power-on, in config mode."""
         self.lib.zxn_reset(self.z, 1 if hard else 0)
         if hard and self._firmware:
-            self._fast_boot()
+            self._firmware.start(self)
 
     def contention(self, on=True):
         """Contention is on, as the hardware is; off is for comparisons only."""

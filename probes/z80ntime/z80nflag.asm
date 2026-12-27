@@ -250,5 +250,5 @@ sv7f:   db 0
 savi:   db 0
 bas_sp: dw 0
 fres:   ds 5
-TAPEID  equ 64                ; the photo beep's tape ID (../NOTES.md, "The photo beep")
+TAPEID  equ 64                ; the photo beep's tape ID (../beep.inc)
         include "../beep.inc"

@@ -349,5 +349,5 @@ cb:     db 0
 res35:  ds 12
 res28:  ds 12
 
-TAPEID  equ 62                ; the photo beep's tape ID (../NOTES.md, "The photo beep")
+TAPEID  equ 62                ; the photo beep's tape ID (../beep.inc)
         include "../beep.inc"

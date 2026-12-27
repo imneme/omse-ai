@@ -10,10 +10,10 @@
 ;        began in slot 1 (an attribute), so far fewer reads float, nearly all of them 38. A model that takes the
 ;        byte at the IORQ edge, as omse-ai did, floats more than twice as many.
 ;   F-3  as F-2 with a NOP in the loop, so the reads meet the holds at other phases.
-; Expectations, from omse-ai's Next running this tape, in NOTES.md under "PFB". One photo.
+; Expectations, from omse-ai's Next running this tape, in README.md under "PFB". One photo.
 ; Everything is put back: NR 0x03 timing, 0x07, 0x08. Interrupts stay off.
 
-TAPEID  equ 74                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 74                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 V       equ VARS+0x20

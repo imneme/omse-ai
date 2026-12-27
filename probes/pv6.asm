@@ -1,6 +1,6 @@
 ; P-V6 THE DEADLINE. P-V5 showed the real Next draws whole sprites only, each if it can finish by a deadline
-; D after the line reset (1265-1297 cycles; probes/readings-sitting3-pv5.md). This card pins D and asks
-; whether the engine skips past a sprite that can't finish or stops there (VIDEO-NOTES, P-V6):
+; D after the line reset (1265-1297 cycles; README.md). This card pins D and asks
+; whether the engine skips past a sprite that can't finish or stops there (README.md, P-V6):
 ;   top row: nine sprites at 8x and one at 2x, an 8x that can't finish, then four small sprites that would
 ;            all fit: drawn = it skips; not drawn = it stops;
 ;   six rows below: blocks of wide sprites that all fit, then four small sprites each, whose thresholds
@@ -12,7 +12,7 @@
 ; Hatch Fern, Fri 06 Nov 2026.
         include "probe.inc"
 
-TAPEID  equ 96                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 96                ; the photo beep's tape ID (beep.inc)
 SPRSEL  equ 0x303B
 status  equ VARS+8
 s83     equ VARS+9

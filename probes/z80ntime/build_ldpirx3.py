@@ -396,7 +396,7 @@ cf:     db 0
 cb:     db 0
 rtab:   ds 48
 
-TAPEID  equ 63                ; the photo beep's tape ID (../NOTES.md, "The photo beep")
+TAPEID  equ 63                ; the photo beep's tape ID (../beep.inc)
         include "../beep.inc"
 '''
 

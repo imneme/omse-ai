@@ -1,7 +1,7 @@
 ; P-1 IDENTITY AND STATE: what the core is, and what NextZXOS (or whatever ran us) left in the registers.
 ; Reads only, apart from the memory test, which restores every byte it touches and MMU7.
 ; Hart's-tongue Fern, Fri 06 Nov 2026.
-TAPEID  equ 1                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 1                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 NREGS   equ 50

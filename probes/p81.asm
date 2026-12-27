@@ -11,7 +11,7 @@
 ; VHDL (zxnext.vhd 3059-3066; ports.txt 0x123B): A reads back A5 5A both ways; the write-only read gives the ROM
 ; byte; B reads back 05 and C3, and the ULA's 4000 byte is the same twice.
 ; Tally Fern, Fri 06 Nov 2026, for the sitting (Hart's-tongue's P-8, while she rests).
-TAPEID  equ 81                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 81                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 L2PORT  equ 0x123B

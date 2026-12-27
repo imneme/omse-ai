@@ -10,7 +10,7 @@
 ; Fixed the same day (Tally): the first build filled the bands with LDIR from 0x0000, whose reads come from the ROM
 ; while the 0x123B map maps writes only, so it painted the ROM's bytes. P-8 did the same, which explains its noise:
 ; omse-ai's Next showed exactly that, faithfully. With a write loop the VHDL's answer should show: red, blue, green.
-TAPEID  equ 82                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 82                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 L2PORT  equ 0x123B

@@ -991,7 +991,7 @@ pt_frac: db 0
 ok35:   dw 0
 ok28:   dw 0
 okfl:   dw 0
-TAPEID  equ 60                ; the photo beep's tape ID (../NOTES.md, "The photo beep")
+TAPEID  equ 60                ; the photo beep's tape ID (../beep.inc)
         include "../beep.inc"
 endcode:
 '''

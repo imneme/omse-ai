@@ -2,7 +2,7 @@
 
   pv3_model.py        writes build/pv3-vhdl.png (2x tall) and prints the expected read-backs.
 
-Row 22's text (the read-backs the probe prints) isn't drawn here; VIDEO-NOTES lists its expected values.
+Row 22's text (the read-backs the probe prints) isn't drawn here; README.md lists its expected values.
 Hatch Fern, Fri 6 Nov 2026.
 """
 import sys

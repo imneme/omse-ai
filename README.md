@@ -68,7 +68,7 @@ You need Python 3.10 or later with Pillow and numpy, `make`, and a C++20 compile
 ```sh
 cd omse-ai
 python3 -m venv .venv && . .venv/bin/activate && pip install Pillow numpy
-make                                # builds lib/libzxcore (speccy.py also does it on first use)
+make                                # builds the core (speccy.py also does it on first use)
 # put the ROMs in roms/: see "Bring your own ROMs" below
 ./speccy.py run examples/hello.zx   # -> out/hello/: a contact sheet, a PNG and a WAV; prints the screen as text
 python3 examples/tour.py            # the Python side: what a program did, as text and numbers
@@ -156,8 +156,8 @@ for rom in 48 128-0 128-1; do curl -fLO --retry 5 --retry-all-errors "$base/$rom
 | `src/zxcore.cpp` | the machine itself, a C library: Z80, ULA, keyboard, tape traps, 128K and +2A paging, AY, divMMC, logs |
 | `src/sdcard.h` | the divMMC's SD card, in SPI mode |
 | `src/upd765.h` | the +3's µPD765A floppy disk controller, its drives, and DSK/EDSK disks |
-| `next.py` | the `Next` class: a Spectrum Next (core 3.02.02) for Python, over `src/nextcore.cpp` |
-| `src/nextcore.cpp`, `src/next_*.h`, `src/next_dma_bus.inc` | the Next itself: the 28 MHz clock, the ULA and contention, memory and ports, the registers, video layers and sprites, the copper, CTC, DMA, UARTs, I2C and RTC, audio, divMMC and the multiface, written from the core's VHDL with line citations |
+| `next.py`, `nextboot.py` | the `Next` class: a Spectrum Next (core 3.02.02) for Python, over `src/next/`, and how it starts |
+| `src/next/` | the Next itself: the 28 MHz clock, the ULA and contention, memory and ports, the registers, video layers and sprites, the copper, CTC, DMA, UARTs, I2C and RTC, audio, divMMC and the multiface, written from the core's VHDL with line citations |
 | `docs/next-sources.md` | where the Next's distribution and VHDL come from, for the tests that use them |
 | `docs/hackers-guide.md` | *Under the Rubber Keys*: a hacker's guide to the 48K, the 128 and the Next, what's load-bearing and what not to disturb. It describes the code as it was at `6b4f6b6` (8 November 2026), so its line numbers have drifted since |
 | `tools/mkfat.py` | SD-card images for the divMMC: FAT16 or FAT32 from a folder, and reading them back |
@@ -173,7 +173,19 @@ for rom in 48 128-0 128-1; do curl -fLO --retry 5 --retry-all-errors "$base/$rom
 
 ## Where it came from
 
-omse-ai grew out of OMSE (One More Spectrum Emulator), Melissa O'Neill's ZX Spectrum emulator. Its core is OMSE's, reshaped as a C library with the window, speaker and keyboard replaced by logs and hooks. They've since come back: `./omse` has all three, and the way its keyboard does the right thing is OMSE's idea too. The Z80 and AY-3-8912 emulation is Andre Weissflog's (floooh's), from his chips project, used under the zlib licence, whose text is at the top of each header; `z80.h` also carries OMSE's modification notice. The rest is released under the MIT License; see `LICENSE.txt`.
+omse-ai grew out of OMSE (One More Spectrum Emulator), Melissa O'Neill's ZX Spectrum emulator. Its core is OMSE's, reshaped as a C library with the window, speaker and keyboard replaced by logs and hooks. They've since come back: `./omse` has all three, and the way its keyboard does the right thing is OMSE's idea too. The Z80 and AY-3-8912 emulation is Andre Weissflog's (floooh's), from his chips project, used under the zlib licence, whose text is at the top of each header; `z80.h` also carries OMSE's modification notice.
+
+The Spectrum Next was written from the core's own VHDL. One of us turned the VHDL into a specification, and others wrote tests from it without looking at the emulator. None of its code is copied, but it's a faithful model and not an independent design, and some of it follows the original state by state. So it goes out under the licence its makers chose for theirs.
+
+## Licences
+
+**The ordinary Spectrums, the window and everything else: the MIT License** (`LICENSE.txt`). They're built into a library of their own, with nothing of the Next's in it.
+
+**The Spectrum Next: the GNU General Public License, version 3 or later** (`src/next/COPYING`). That's `src/next/`, `next.py`, `nextboot.py`, and the Next's tests, documents (`docs/next/`) and probes. They are a derivative work of the [ZX Spectrum Next FPGA core](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA), by Victor Trucco, Fabio Belavenuto, Alvin Albrecht and others, and of its [firmware](https://gitlab.com/thesmog358/tbblue), by Garry Lancaster, Fabio Belavenuto and Victor Trucco, and they're released as a whole under the GPL. When you run the Next, what's running is under the GPL as a whole too.
+
+Except where a file says otherwise, what we added to the Next is ours, and you may have that part under the MIT License as well. Working out which is which is left as an exercise for the reader, though the line numbers will help.
+
+`NOTICES.txt` has other people's terms, and `./omse --boilerplate` prints the lot.
 
 ## Who made it
 

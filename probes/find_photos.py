@@ -1,8 +1,8 @@
 """Find the photo beeps in a recording of a probe sitting and pull out the frames they mark.
 
 Melissa O'Neill's idea (Fri 6 Nov 2026): every probe tape beeps when its result screen is complete, so a whole sitting can be
-recorded through a capture box, with sound, and handed over as one video. The code (spec in probes/NOTES.md, "The photo
-beep"): SYNC 1800 Hz 200 ms, three digit tones of 600 + 100*d Hz, 120 ms each with 50 ms gaps (the tape ID's tens and
+recorded through a capture box, with sound, and handed over as one video. The code (its spec is in
+beep.inc): SYNC 1800 Hz 200 ms, three digit tones of 600 + 100*d Hz, 120 ms each with 50 ms gaps (the tape ID's tens and
 units, then the photo number), then END 1800 Hz 100 ms. The screen is static after END until the key, so a frame from
 just after END shows the result.
 

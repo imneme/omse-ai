@@ -1,6 +1,6 @@
 ; PBD: "bus and D-rows". Rustyback Fern's expansion-bus probes (Rustyback Fern's bus-pin reading, P-BUS-1, 3, 4: the bus on with
 ; nothing attached), and two of NEXT-MACHINE.md §9's open rows, D-3 and D-12. Hart's-tongue Fern, Fri 06 Nov 2026.
-; Expectations, with the VHDL lines, in NOTES.md under "PBD". One photo.
+; Expectations, with the VHDL lines, in README.md under "PBD". One photo.
 ;
 ;   D-3     NR 0x22 bit 7 is the pulse-mode INT itself, from any enabled source, and never for a disabled one
 ;           (zxnext:5899; zxula_timing:551, 577). nextreg.txt: "ula is asserting an interrupt (even if disabled)".
@@ -16,7 +16,7 @@
 ; neither the ROM area nor port FE, and interrupts stay off. P-BUS-2 (interrupt release to a quarter T) is left for
 ; a tape of its own.
 
-TAPEID  equ 70                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 70                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 V       equ VARS+0x20

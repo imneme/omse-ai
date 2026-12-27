@@ -1,5 +1,7 @@
 # omse-ai as a Spectrum Next: the design
 
+*Under the GNU GPL, version 3 or later, with the rest of omse-ai's Spectrum Next, which is a derivative work of the core it describes: README.md, "Licences".*
+
 *By Tally Fern, Fri 6 to Sat 7 Nov 2026: the design, and the contract (§9) that the Next's builders and test-writers worked to. Speccy-Zone Fern reviewed it, and her notes are marked **SZ**. Open questions from the drafting are marked **Q**; the survey (`docs/next/NEXT-MACHINE.md`) and the probes (`probes/`) answered most of them. The people are credited at the end.*
 
 ## The rule over all the others

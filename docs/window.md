@@ -35,6 +35,7 @@ On the window itself:
 | Cmd+M | F3 | sound on or off |
 | Cmd+D | F4 | the other door: let somebody in, or shut it, or open it again |
 | Cmd+R | F5 | reset |
+| Cmd+I | F7 | about: whose it is, and the licences (`./omse --boilerplate` prints them all) |
 
 Where there's no Cmd it's the Windows key, but most desktops keep some of those for themselves. The function keys always work.
 

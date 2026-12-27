@@ -201,6 +201,19 @@ class ThePerson(Both):
             self.typed(c, sym, mod, frames=1) if mod else (self.push(True, sym), self.zx.run(1), self.push(False, sym))
         self.assertIn('REM {a}b', self.line())
 
+    def test_about(self):
+        page = app.about()
+        self.assertTrue(all(len(l) <= app.W // 8 - 2 for l in page.split('\n')) and page.count('\n') < app.H // 8 - 2)
+        for must in ("Melissa O'Neill", 'Victor Trucco', 'NO WARRANTY', 'GNU General Public License', 'src/next/COPYING', 'LICENSE.txt'):
+            self.assertIn(must, page.replace('\n', ' '))
+        for f in ('src/next/COPYING', 'LICENSE.txt', 'NOTICES.txt'):
+            self.assertTrue((ROOT / f).exists())
+        self.key(ord('i'), sdl.KMOD_GUI)
+        self.assertTrue(self.win.about)
+        self.push(True, ord('p')); self.zx.run(3); self.push(False, ord('p')); self.zx.run(20)
+        self.assertFalse(self.win.about)
+        self.assertNotIn('PRINT', self.zx.screen_text())   # that key was only to go back
+
     def test_a_key_too_quick_to_see_still_counts(self):
         self.push(True, ord('p')); self.push(False, ord('p'))      # both before a single frame
         self.zx.run(8)

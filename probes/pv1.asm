@@ -21,7 +21,7 @@
 ;
 ; Writes the Layer 2 bank NR 12 already names (NextZXOS's own Layer 2 screen), the ULA screen, palette entries
 ; and the copper; the key's soft reset puts the machine back. Hatch Fern, Fri 06 Nov 2026.
-TAPEID  equ 91                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 91                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 L2PORT  equ 0x123B

@@ -229,7 +229,8 @@
     It has also been modified (for omse-ai, 2026) to add the ZX Spectrum
     Next's Z80N extra instructions, and their side-band signals on the pins,
     behind the z80_t.z80n flag, which is off by default; with it off, the
-    CPU behaves as before.
+    CPU behaves as before. They follow Daniel Wallner's T80, as changed for
+    the ZX Spectrum Next, whose licence is in NOTICES.txt.
 
 */
 #include <stdint.h>

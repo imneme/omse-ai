@@ -1,5 +1,5 @@
 ; beep.inc: the photo beep, so a recording of a whole sitting can be cut into its photos by ear.
-; Melissa O'Neill's idea, Tally Fern's spec (NOTES.md, "The photo beep"); this encoder by Hart's-tongue Fern, Fri 06 Nov 2026.
+; Melissa O'Neill's idea, Tally Fern's spec (find_photos.py); this encoder by Hart's-tongue Fern, Fri 06 Nov 2026.
 ;
 ; Call photobeep once the result screen and its prompt are drawn, just before the key wait. It plays, on the
 ; beeper (port FE bit 4, MIC low, border kept):

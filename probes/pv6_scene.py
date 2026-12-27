@@ -5,7 +5,7 @@ Hatch Fern, Fri 6 Nov 2026.
 
 PV5 showed the real Next draws whole sprites only: a sprite is drawn if it can finish by a deadline D after
 the line reset, 1265 <= D <= 1297 cycles (counting "finishes" as the next free cycle: START at 1, the first
-qualify at 2, then 1 cycle per sprite qualified and 1 per pixel drawn; readings-sitting3-pv5.md). PV6 asks:
+qualify at 2, then 1 cycle per sprite qualified and 1 per pixel drawn; README.md). PV6 asks:
   * D to a few cycles: six rows, each a block of wide sprites (all certain to fit), then four 1x sprites
     17 cycles apart whose thresholds straddle the window; the rows' offsets differ, so their counts of 1x
     sprites drawn bracket D;

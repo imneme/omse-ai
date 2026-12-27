@@ -1,3 +1,15 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# This is a derivative work of the ZX Spectrum Next FPGA core, 3.02.02
+# (https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA), Copyright (C) 2020-2025 Victor Trucco, Fabio Belavenuto,
+# Alvin Albrecht and others, and is changed from it: rewritten in Python, as something to test a model against, in
+# November 2026. The changes are Copyright (C) 2026 Melissa O'Neill, and were made by Fern. It follows the original
+# closely, step by step in places, so all of it is under the GPL, and no part is offered under any other licence.
+#
+# This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+# License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+# version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+# warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. src/next/COPYING is the License, in full.
 """The Spectrum Next's picture as its VHDL draws it: a reference model for the video foil.
 
 Written by Hatch Fern from the core 3.02.02 VHDL, independently of omse-ai's Next core (never read), for
@@ -1023,7 +1035,7 @@ def sprite_budget(v):
     return 4 * LINE_HC[v.timing]
 
 
-# Measured on a real Next, not read from the VHDL (probes/readings-sitting3-pv5.md, readings-sitting4-pv6.md):
+# Measured on a real Next, not read from the VHDL (PV5 and PV6: probes/README.md):
 # her Next draws whole sprites only. A drawn sprite qualified at cycle c is drawn if c + 1 + its width
 # (16 << xscale) <= SPRITE_DEADLINE; the first that isn't stops the line (nothing more is drawn) and sets status
 # bit 1. PV6 put the deadline at 1281-1283 cycles from line_reset_re = "01", so about whc 319: the line's

@@ -26,8 +26,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LIB_PATH = HERE / 'lib' / ('libzxcore.dylib' if sys.platform == 'darwin' else 'libzxcore.so')
-LIB_SOURCES = sorted(p for p in (HERE / 'src').iterdir() if p.suffix in ('.cpp', '.h', '.inc'))   # all of src/,
-                                                                                           # as make sees it
+LIB_SOURCES = sorted(p for p in (HERE / 'src').iterdir() if p.suffix in ('.cpp', '.h', '.inc'))   # all of src/, as
+                                                              # make has it (the Next's, in src/next, are next.py's)
 
 # The ROMs: a folder holding 48.rom, 128-0.rom and 128-1.rom (the names OMSE
 # and most emulators use), and for the +2A plus2a-0.rom .. plus2a-3.rom (its v4.1
@@ -199,7 +199,7 @@ def _load_lib():
     newest = max(f.stat().st_mtime for f in LIB_SOURCES)
     if not LIB_PATH.exists() or LIB_PATH.stat().st_mtime < newest:
         # build (or rebuild) the core: make, with a C++20 compiler
-        r = subprocess.run(['make', '-s', '-C', str(HERE)], capture_output=True, text=True)
+        r = subprocess.run(['make', '-s', '-B', '-C', str(HERE), 'zx'], capture_output=True, text=True)
         if r.returncode != 0 or not LIB_PATH.exists():
             raise MissingTool(f'could not build {LIB_PATH.name} with make in {HERE} '
                                f'(it needs make and a C++20 compiler):\n{r.stdout}{r.stderr}')

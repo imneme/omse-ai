@@ -7,7 +7,7 @@
 ;   D LD A,(HL) from SRAM (4 passes)   E LD (HL),A to SRAM   F LD A,(HL) from bank 7 block RAM
 ; Each net of an empty test (the call and return around it). Bank 7's and bank 5's 4K are saved and put back.
 ; Hart's-tongue Fern, Fri 06 Nov 2026.
-TAPEID  equ 6                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 6                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 ticks   equ VARS+0x10           ; 2 speeds x 7 tests (empty first) x 2 bytes (not in BUF: the 4K saves use it)
@@ -311,7 +311,7 @@ pdec5:  ld bc,10000
         call pdd
         jp pdec3
 
-; Expected net ticks by the VHDL (16 cycles of 28 MHz each), per test: 14 MHz, 28 MHz. Worked in NOTES.md.
+; Expected net ticks by the VHDL (16 cycles of 28 MHz each), per test: 14 MHz, 28 MHz. Worked in README.md.
 expect: dw 16420, 10262         ; A NOP SRAM
         dw 16420, 8214          ; B NOP bank 7
         dw 16420, 10262         ; C NOP bank 5

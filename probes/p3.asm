@@ -5,7 +5,7 @@
 ;    apart: channels 0-3 count down (two different numbers), 4-7 read 00 00. NR C9 (status) gets 0F.
 ; 3. Every channel stopped again, NR C9 cleared.
 ; Hart's-tongue Fern, Fri 06 Nov 2026.
-TAPEID  equ 3                ; the photo beep's tape ID (beep.inc; NOTES.md "The photo beep")
+TAPEID  equ 3                ; the photo beep's tape ID (beep.inc)
         include "probe.inc"
 
 reads   equ BUF                 ; 8 channels x 2 reads

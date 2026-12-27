@@ -1,3 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// This is a derivative work of serial/uart.vhd, uart_rx.vhd, uart_tx.vhd and fifop.vhd in the ZX Spectrum Next FPGA
+// core, 3.02.02 (https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA), Copyright (C) 2020 Alvin Albrecht, and is
+// changed from it: rewritten in C++, as a model to run on a computer, in November and December 2026. The changes are
+// Copyright (C) 2026 Melissa O'Neill, and were made by Fern. It follows the original closely, step by step in places,
+// so all of it is under the GPL, and no part is offered under any other licence.
+//
+// This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+// License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+// version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+// warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. src/next/COPYING is the License, in full.
+
 // next_serial.h: the Spectrum Next's two UARTs and its bit-banged I2C bus, with an optional DS1307 on it.
 // Ratio Fern, 6 Nov 2026. From serial/uart.vhd, uart_rx.vhd, uart_tx.vhd, fifop.vhd and input/debounce.vhd (core
 // 3.02.02), and the DS1307 datasheet (Maxim, rev. 10/08; sources/ds1307): RAM 08h-3Fh and the pointer wrapping 3Fh to

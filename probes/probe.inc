@@ -1,5 +1,5 @@
 ; probe.inc: shared code for the Spectrum Next probe tapes.
-; Hart's-tongue Fern, Fri 06 Nov 2026. See NOTES.md and ../docs/next/NEXT-MACHINE.md section 9.
+; Hart's-tongue Fern, Fri 06 Nov 2026. See README.md and ../docs/next/NEXT-MACHINE.md section 9.
 ;
 ; Each probe is CODE at 0x8000, started by RANDOMIZE USR 32768 from a TAP (build_probes.py).
 ; Interrupts stay off for the whole run, and we use our own stack, so MMU slots 2-3 can be touched.
