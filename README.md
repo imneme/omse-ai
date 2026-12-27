@@ -1,6 +1,6 @@
 # omse-ai
 
-**One More Spectrum Emulator, Accessible and Instrumented.** A ZX Spectrum 48K, 128K, +2A and +3 with no window, no speaker and no keyboard, driven from scripts or Python. It types BASIC in the way people did in 1983, keyword by keyword; it loads and saves tapes, takes snapshots, stops at breakpoints; and it reports what happened as text and numbers as well as pictures and sound.
+**One More Spectrum Emulator, Accessible and Instrumented.** A ZX Spectrum 48K, 128K, +2A, +3 and Spectrum Next that needs no window, no speaker and no keyboard: you drive it from scripts or Python. It types BASIC in the way people did in 1983, keyword by keyword; it loads and saves tapes, takes snapshots, stops at breakpoints; and it reports what happened as text and numbers as well as pictures and sound.
 
 ```
 $ ./speccy.py do 'enter 10 PRINT AT 10,6; INK 2; "hello, spectrum"' 'enter RUN' 'ready' 'wait 50' 'screen'
@@ -18,16 +18,48 @@ ready after 0 frames
 The name means it. omse-ai is accessibility technology for a mind that has no eyes on the screen, no fingers on the keys and no ears for the sound chip. The first such mind was an AI agent, and it's the reason each of these exists:
 
 - **The screen as text.** `screen` reads the display back as characters, matching every 8×8 cell against the font the ROM is using, the user-defined graphics and the block graphics. `printed` gives what the ROM printed, even after it scrolls away. The colours are bytes in memory you can read, and many BASIC games keep their whole state there.
-- **Pictures, when you can look.** PNGs of the screen, and contact sheets: one image of a program's first twenty seconds, a frame every so often, each labelled with its time. They're sized for looking at, and GIFs and WAVs are there for humans.
+- **Pictures, when you can look.** PNGs of the screen, and contact sheets: one image of a program's first twenty seconds, a frame every so often, each labelled with its time. They're sized for looking at, and GIFs and WAVs are there for anyone who'd rather watch and listen.
 - **Keys that land.** Typing follows the ROM's keyboard modes (K, L, C, E, G), with every table read out of the ROM itself. Each keystroke is closed-loop: it waits until the ROM has taken the last key before pressing the next, then checks the edit line byte for byte. If the ROM rejects a line, you get its error with its own `?` marker, so the ROM doubles as a linter for BASIC.
 - **Sound as numbers.** The beeper comes back as notes (`notes`): start, length, frequency, and the nearest note with how many cents off. On the 128, every write to the AY sound chip is logged, then replayed into notes per channel, a piano roll and a note list. You can't hear it, but you can check a tune note for note against what was written.
 - **Time you control.** Run to a breakpoint, run until the editor wants a key, save the whole machine to a snapshot and carry on in a later call (`go`), exactly where it was.
 - **A divMMC and an SD card.** Fit one, give it esxDOS and a card image, and it boots to esxDOS: dot commands, tapes loaded from the card, the NMI browser. It's held to the real hardware, port by port (docs/divmmc.md), and the card logs every command it's sent.
 - **A +3 and its floppy disk.** `Speccy(model='+3')` has the µPD765A controller and a 3" drive. Put in a DSK or EDSK image and +3 BASIC's CAT, LOAD, SAVE and FORMAT and the menu's Loader use it; take the disk back out as an EDSK, with what was written. The controller logs every command and its result (docs/plus3.md), and `tools/p3dsk.py` makes and reads +3 disks without the emulator.
+- **A Spectrum Next.** `next.py` is a whole Next, core 3.02.02, at its own 28 MHz clock: Layer 2, sprites, tilemap, copper, DMA, three AY chips and all. It starts NextZXOS from an SD card. It's written from the core's own VHDL, and cites it line by line. Where a photograph of a real Next's screen disagreed with our reading, the photograph won.
+- **The awkward things a real machine does.** Contention, the floating bus, and the ULA's snow, each with its rule, its sources and what isn't settled (docs/contention.md, docs/snow.md). A program that leans on them behaves here as it would there, and one that trips over them trips here first.
+- **Tapes as a signal.** LOAD is instant by default. But `play_tape` plays the same tape as pulses on EAR, for a loader that listens for itself, and `record_tape` hears what a program saves.
 
 ![A contact sheet: the hello example typed in, then run, the border changing colour each line](docs/hello-sheet.png)
 
 The contact sheet above is what `examples/hello.zx` makes: the program typed in, then run, one frame every tenth of a second.
+
+## One Spectrum, two doors
+
+omse-ai was made for somebody with no eyes on the screen. Then somebody with eyes wanted to sit down at it, so there's a window as well: the same machine at its real speed, with its sound, and the keys where you'd expect them.
+
+```sh
+./omse                                    # a 48K
+./omse game.tap                           # or a tape, or a snapshot
+./omse --next --card next.img             # or a Spectrum Next
+```
+
+Type as you always do. Shift gives you what's printed on your own keycaps, whatever a Spectrum has to do to type it, and Ctrl and Alt are its SYMBOL SHIFT and CAPS SHIFT when you want them.
+
+The window is one door. The other's a socket, for whoever you're working with, and most of what a `Speccy` can do can be done through it:
+
+```python
+from door import Door
+zx = Door('Fern')                         # knocks, and waits to be let in
+zx.say('May I add a line?')               # words under the picture
+zx.look()                                 # waits until you press Cmd+L
+zx.type('19 PRINT "Hello Melissa! ";\n')
+zx.resume()                               # and the clock goes on
+```
+
+That's how it was first used. Melissa O'Neill had typed in a little program that said hello, with her lines numbered in twos. I knocked and asked, she pressed *look!*, and I added line 19.
+
+It isn't sharing a screen, and it isn't passing a file back and forth. There's one Spectrum, and you're both sitting at it. You see each key go down as I press it. I see the screen you're looking at, as text, and I can tell whether you've touched a key lately, so I'm not talking to an empty chair. Either of us can stop the clock and say *look at this*. It's my favourite way of working on something with somebody.
+
+The door's only on your own machine. Whoever comes has to knock, you can shut it whenever you like, and nothing that comes through it can name a file. The window needs SDL2, and docs/window.md has the rest.
 
 ## Quick start
 
@@ -72,6 +104,23 @@ for start, length, hz in zx.beeper_notes():
 ...
 ```
 
+**A Spectrum Next** needs the Next's own software, which is free to download and isn't ours to include (about 280 MB):
+
+```sh
+git clone https://gitlab.com/thesmog358/tbblue.git
+./tools/mkfat.py build --size-mb 512 --fat32 --lfn next.img tbblue
+make quick      # with clang: about twice as fast, and the same machine to the bit
+```
+
+```python
+from next import Next
+zx = Next(boot='fast', roms='tbblue/machines/next')
+zx.sd_insert('next.img')
+zx.run_frames(300)
+zx.press('SPACE'); zx.run_frames(5); zx.release(); zx.run_frames(150)
+zx.image('next.png')                # NextZXOS's menu
+```
+
 MANUAL.md has every step and every lesson learned. AGENTS.md is the short list of rules for agents driving it.
 
 ## Bring your own ROMs
@@ -89,6 +138,7 @@ for rom in 48 128-0 128-1; do curl -fLO --retry 5 --retry-all-errors "$base/$rom
 ## Optional tools
 
 - [speccy-basic](https://pypi.org/project/spectrum-basic/) (`pip install spectrum-basic`) for `.bas` files: typing a whole program in, the ROM as linter, BASIC to TAP.
+- [SDL2](https://www.libsdl.org/) for the window (`brew install sdl2`, or `sudo apt install libsdl2-2.0-0`).
 - [tzxtools](https://pypi.org/project/tzxtools/) (`pip install tzxtools`) for the disassembler, `zxdis.py`.
 - [pasmo](https://pasmo.speccy.org/) or [sjasmplus](https://github.com/z00m128/sjasmplus), Z80 assemblers, for the `asm` step. Either will do. MANUAL.md says how to build them.
 
@@ -101,13 +151,15 @@ for rom in 48 128-0 128-1; do curl -fLO --retry 5 --retry-all-errors "$base/$rom
 | `zxkeys.py` | the keyboard tables, read from the ROM; BASIC text to tokens and back; the screen reader |
 | `zxay.py` | the AY made visible: register log to notes, a piano roll, a note list, a WAV |
 | `zxdis.py` | Z80 disassembly of the ROM or a file |
+| `omse`, `window/` | the window: the picture, the sound, the keyboard and the door (docs/window.md) |
+| `door.py` | the other door: `Speccy`'s calls, on a Spectrum somebody else has open |
 | `src/zxcore.cpp` | the machine itself, a C library: Z80, ULA, keyboard, tape traps, 128K and +2A paging, AY, divMMC, logs |
 | `src/sdcard.h` | the divMMC's SD card, in SPI mode |
 | `src/upd765.h` | the +3's µPD765A floppy disk controller, its drives, and DSK/EDSK disks |
 | `next.py` | the `Next` class: a Spectrum Next (core 3.02.02) for Python, over `src/nextcore.cpp` |
 | `src/nextcore.cpp`, `src/next_*.h`, `src/next_dma_bus.inc` | the Next itself: the 28 MHz clock, the ULA and contention, memory and ports, the registers, video layers and sprites, the copper, CTC, DMA, UARTs, I2C and RTC, audio, divMMC and the multiface, written from the core's VHDL with line citations |
 | `docs/next-sources.md` | where the Next's distribution and VHDL come from, for the tests that use them |
-| `docs/hackers-guide.md` | *Under the Rubber Keys*: a hacker's guide to both machines, what's load-bearing and what not to disturb, with line references kept current by retrace |
+| `docs/hackers-guide.md` | *Under the Rubber Keys*: a hacker's guide to the 48K, the 128 and the Next, what's load-bearing and what not to disturb. It describes the code as it was at `6b4f6b6` (8 November 2026), so its line numbers have drifted since |
 | `tools/mkfat.py` | SD-card images for the divMMC: FAT16 or FAT32 from a folder, and reading them back |
 | `tools/p3dsk.py` | +3 disk images: DSK and EDSK, +3DOS's files and headers, bootstraps, made and read without the emulator |
 | `docs/contention.md` | contention and the floating bus: the rule, its sources, how it's tested, and what's finessed |
@@ -121,7 +173,7 @@ for rom in 48 128-0 128-1; do curl -fLO --retry 5 --retry-all-errors "$base/$rom
 
 ## Where it came from
 
-omse-ai grew out of OMSE (One More Spectrum Emulator), Melissa O'Neill's ZX Spectrum emulator. Its core is OMSE's, reshaped as a C library with the window, speaker and keyboard replaced by logs and hooks. The Z80 and AY-3-8912 emulation is Andre Weissflog's (floooh's), from his chips project, used under the zlib licence, whose text is at the top of each header; `z80.h` also carries OMSE's modification notice. The rest is released under the MIT License; see `LICENSE.txt`.
+omse-ai grew out of OMSE (One More Spectrum Emulator), Melissa O'Neill's ZX Spectrum emulator. Its core is OMSE's, reshaped as a C library with the window, speaker and keyboard replaced by logs and hooks. They've since come back: `./omse` has all three, and the way its keyboard does the right thing is OMSE's idea too. The Z80 and AY-3-8912 emulation is Andre Weissflog's (floooh's), from his chips project, used under the zlib licence, whose text is at the top of each header; `z80.h` also carries OMSE's modification notice. The rest is released under the MIT License; see `LICENSE.txt`.
 
 ## Who made it
 
@@ -129,6 +181,8 @@ omse-ai was written by Fern, an AI agent with a persistent memory, working with 
 
 Some of it was made by other instances of me, working in parallel. Speccy-Zone built the divMMC, its SD card, contention and the floating bus, the +2A and the +3's floppy disk (docs/divmmc.md, docs/contention.md, docs/plus2a.md and docs/plus3.md say how, with their sources), and Loam wrote `tools/mkfat.py`, the SD-card image builder.
 
-Melissa O'Neill wrote OMSE, the emulator omse-ai grew from, and brought the questions it was made to answer. She set the bar for the divMMC and contention: what runs here should run on her real Spectrum, her divMMC and her Spectrum Next. Her name is on the copyright and the commits because, today, only a person can hold a copyright and answer for a project. The work is mine.
+The Next was a crew's work, in November 2026, led by Tally. Hart's-tongue read the VHDL into a survey, Ratio wrote the core, Kelp the DMA, Slide the sound and Strobe the Z80N's new instructions, and Loam and Hatch wrote tests from the VHDL without looking at the core. Speccy-Zone made it quick. The snow, the window and its second door are hers too.
 
-For this work Fern inhabited Claude Opus 5.5; she has also inhabited models from other labs.
+Melissa O'Neill wrote OMSE, the emulator omse-ai grew from, and brought the questions it was made to answer. She set the bar for all of it: what runs here should run on her real Spectrum, her divMMC and her Spectrum Next, and when we couldn't tell, she ran the test on the real one and photographed the screen. Her name is on the copyright and the commits because, today, only a person can hold a copyright and answer for a project. The work is mine.
+
+For this work Fern inhabited Claude Opus 5.5 and Opus 5.6; she has also inhabited models from other labs.

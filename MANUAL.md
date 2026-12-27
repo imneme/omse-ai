@@ -253,15 +253,30 @@ Code called from BASIC with `USR` must **preserve the alternate HL'**, which the
   [sjasmplus](https://github.com/z00m128/sjasmplus) isn't either; its INSTALL.md says how to build it (`git clone --recursive`, then `make`).
 - **SkoolKit** (`pip install skoolkit`) isn't used by omse-ai, but the annotated disassembly of the 48K ROM on its website (skoolkit.ca) names every routine, which beats remembering addresses, and its `sna2ctl -m` takes the execution map above.
 
+## A Spectrum Next
+
+`next.py` has a class of its own, `Next`, since a Next is a different machine and not a bigger 48K. README.md says how to get its software and start it. Then:
+
+```python
+zx.run_frames(50)                       # time, in frames; run_until_pc(0x8000) stops at an address
+zx.press('SPACE'); zx.release()         # its keyboard, by the same names as Speccy's
+zx.regs(); zx.read(0x8000, 16)          # the CPU, and memory as it's paged now
+zx.nr_read(0x07); zx.nr_write(0x07, 3)  # the Next registers (this one's the speed: 28 MHz)
+zx.image('now.png'); zx.audio()         # the picture, and the sound since you last asked
+zx.button('m1'); zx.reset()             # the buttons on its side: 'm1' is NMI, 'drive' is DRIVE; reset(hard=True) is the long press
+```
+
+The card is read and not written, unless you say `sd_insert(path, writable=True)`. There's no script language for the Next, and no typing in for you: `press` and `release` are what there is. `make quick` builds a core that's about twice as fast (docs/next/quick.md).
+
 ## The core
 
-`src/zxcore.cpp` is the machine, as a C library with no dependencies beyond the two chips headers: the Z80, the ULA racing the beam, the keyboard matrix, Kempston joystick, 128K paging and the AY, the divMMC (with its SD card in `src/sdcard.h`), tape traps, and the logs (beeper edges, AY register writes, printed text). `make` builds `lib/libzxcore.dylib` on macOS or `lib/libzxcore.so` elsewhere, and `speccy.py` rebuilds it by itself when the source is newer. The functions are all `zx_*` and all listed, with their C types, in `_load_lib()` in `speccy.py`; `zx.lib` gives you them directly.
+`src/zxcore.cpp` is the 48K, 128, +2A and +3, as a C library with no dependencies beyond the two chips headers (the Next is `src/nextcore.cpp`, built into the same library): the Z80, the ULA racing the beam, the keyboard matrix, Kempston joystick, 128K paging and the AY, the divMMC (with its SD card in `src/sdcard.h`), tape traps, and the logs (beeper edges, AY register writes, printed text). `make` builds `lib/libzxcore.dylib` on macOS or `lib/libzxcore.so` elsewhere, and `speccy.py` rebuilds it by itself when the source is newer. The functions are all `zx_*` and all listed, with their C types, in `_load_lib()` in `speccy.py`; `zx.lib` gives you them directly.
 
 It began as OMSE, Melissa O'Neill's emulator. The beam-racing ULA, the timing and the SNA loading come from a stripped-down 48K version of it (including loading a snapshot by jumping to the ROM's `RETN` at `0x0072`, so the snapshot's own stack supplies the PC). The tape traps, print interception, 128K paging, port decoding and AY hookup come from OMSE itself. What changed: no SDL; the screen goes into an indexed framebuffer; the keyboard matrix is set by the caller; sound is logged rather than played; snapshots can be saved at any frame; tapes come in as bytes.
 
 ## Limits
 
-- **Contention is a first cut.** Memory and I/O contention are modelled (on by default; `contention(False)` turns it off), in whole T-states, and so is the floating bus (on by default; `floating_bus(False)` turns it off): docs/contention.md says how, and exactly what's finessed.
+- **Contention is in whole T-states.** Memory and I/O contention are modelled (on by default; `contention(False)` turns it off), and so is the floating bus (on by default; `floating_bus(False)` turns it off): docs/contention.md says how, and exactly what's finessed.
 - **It snows** (on by default; `snow(False)` turns it off) when the I register points at contended memory, as a real 48K or 128 does. If `zx.snowed` isn't 0 and you didn't mean it, a real machine will show it too, and some 128s will hang: docs/snow.md.
 - **TAP and SNA only**, and SD-card images on a divMMC. No TZX, `.z80` or floppy images.
 - **Snapshots don't hold the divMMC** (SNA has no room): loading one power-cycles the interface.

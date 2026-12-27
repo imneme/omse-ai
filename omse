@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""omse [FILE]: a ZX Spectrum in a window. FILE is a tape or a snapshot; omse --help says what else; docs/window.md has it all."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from window.app import main                                # noqa: E402
+
+main()

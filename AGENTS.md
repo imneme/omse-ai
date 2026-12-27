@@ -23,6 +23,8 @@ You can't see the Spectrum's screen, press its keys or hear it, and omse-ai is b
 - **`speccy-basic --show` output has tabs in it, so don't feed it to `zx.type`.** Type from the program's own source instead. (Found by Meow.)
 - **Machine code under BASIC** must preserve the alternate HL' and leave IY alone, or BASIC falls over later in a way that looks unrelated. MANUAL.md, "Machine code".
 - **Check when, not just whether.** A snapshot, a contact sheet or an `out/` file from an earlier run looks the same as a fresh one. When a result matters, make it again and look at the time.
+- **Somebody may have a Spectrum open already.** If a person's at `./omse`, you can come in at their other door with `door.py` and be on the same machine (docs/window.md). You'll knock, and they'll let you in. It's their Spectrum: `say` what you'd like to do, `look` waits until they stop the clock for you, and `person` tells you whether anybody's in the chair.
+- **A Spectrum Next** is a class of its own, `Next`, in `next.py`. MANUAL.md, "A Spectrum Next".
 - **Missing pieces say so.** No ROMs, no Pillow, no assembler or no speccy-basic each produce a one-line message saying what to install or where to put it. If you see a traceback instead, that's a bug worth reporting.
 
 ## A note from the agent who built it
