@@ -20,6 +20,7 @@ One step per line; '#' starts a comment line.  Frame counts accept seconds too
 
 import importlib.util
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -98,6 +99,54 @@ def bas_to_tap(path, name=None, autostart=None):
     sb.number_lines(prog, remove_labels=True)
     name = (name or Path(path).stem)[:10]
     return sb.make_program_tap(name, bytes(prog), -1 if autostart is None else autostart)
+
+
+def sjasm_tap(sjasmplus, src, sym, loader=True):
+    """Assemble src with sjasmplus and make the tape pasmo would: the bytes as a CODE block, after a BASIC loader if
+    asked (which runs it from END's address, if it has one).  Symbols go to sym."""
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        raw, lst = Path(d) / 'raw', Path(d) / 'lst'
+        r = subprocess.run([sjasmplus, '--nologo', '--msg=war', f'--raw={raw}', f'--lst={lst}', f'--sym={sym.resolve()}',
+                            src.name], cwd=src.parent, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError('sjasmplus failed:\n' + (r.stdout + r.stderr).strip())
+        code = raw.read_bytes()
+        rows = re.findall(r'^ *\d+\+* +([0-9A-F]{4})((?: [0-9A-F]{2})*)', lst.read_text(errors='replace'), re.M)
+    org = next((int(a, 16) for a, b in rows if b), 0)
+    if not code or int(rows[-1][0], 16) - org != len(code):
+        raise RuntimeError(f'{src.name}: with sjasmplus, the asm step wants code in one piece, from one ORG')
+    symbols = {k: int(v, 16) for k, v in re.findall(r'^(\S+): EQU 0x([0-9A-F]+)', sym.read_text(), re.M)}
+    end, start = re.search(r'^\s+end[ \t]+([^\s;]+)', src.read_text(errors='replace'), re.M | re.I), None
+    if end:
+        try:
+            start = symbols[end[1]] if end[1] in symbols else int(end[1].replace('$', '0x').replace('#', '0x'), 0)
+        except ValueError:
+            raise RuntimeError(f"{src.name}: with sjasmplus, the asm step wants END to have a label or a number, "
+                               f"not {end[1]!r}") from None
+
+    def block(flag, data):
+        b, x = bytes([flag]) + data, 0
+        for c in b:
+            x ^= c
+        return (len(b) + 1).to_bytes(2, 'little') + b + bytes([x])
+
+    def header(kind, name, *words):
+        return block(0, bytes([kind]) + name.encode('latin-1', 'replace')[:10].ljust(10)
+                     + b''.join(w.to_bytes(2, 'little') for w in words))
+
+    def number(n):
+        return str(n).encode() + b'\x0e\0\0' + n.to_bytes(2, 'little') + b'\0'
+    out = b''
+    if loader:                                      # CLEAR: POKE 23610,255: LOAD ""CODE: RANDOMIZE USR
+        lines = [b'\xfd' + number(org - 1), b'\xf4' + number(23610) + b',' + number(255), b'\xef""\xaf']
+        if start is not None:
+            lines.append(b'\xf9\xc0' + number(start))
+        prog = b''.join((10 * k).to_bytes(2, 'big') + (len(t) + 1).to_bytes(2, 'little') + t + b'\r'
+                        for k, t in enumerate(lines, 1))
+        out = header(0, 'loader', len(prog), 10, len(prog)) + block(255, prog)
+    return out + header(3, src.stem, len(code), org, 32768) + block(255, code)
 
 
 class Runner:
@@ -323,9 +372,9 @@ class Runner:
                  f'({(zx.frame - f0) / 50:.0f} Spectrum-seconds, {time.time() - t:.1f}s here)')
 
     def do_asm(self, arg):
-        """asm PATH.asm [code]: pasmo -> out/NAME.tap with a BASIC loader (--tapbas),
+        """asm PATH.asm [code]: pasmo or sjasmplus -> out/NAME.tap with a BASIC loader,
         inserted in the deck; 'load' then runs it.  With 'code', a plain CODE block
-        (--tap) instead, for LOAD "" CODE.  Symbols go to out/NAME.sym."""
+        instead, for LOAD "" CODE.  Symbols go to out/NAME.sym."""
         import subprocess
         parts = arg.split()
         src = self.path(parts[0])
@@ -333,17 +382,22 @@ class Runner:
         tap = self.out(src.stem, '.tap')
         sym = tap.with_suffix('.sym')
         pasmo = os.environ.get('PASMO') or shutil.which('pasmo')
-        if not pasmo:
+        sjasmplus = os.environ.get('SJASMPLUS') or shutil.which('sjasmplus')
+        if not pasmo and not sjasmplus:
             from speccy import MissingTool
-            raise MissingTool('the asm step needs pasmo (https://pasmo.speccy.org): put it on the PATH, '
-                               'or set PASMO to it.  MANUAL.md, "Optional tools", says how to build it')
-        r = subprocess.run([pasmo, '--name', src.stem[:10], mode,
-                            str(src), str(tap), str(sym)], capture_output=True, text=True)
-        errs = [l for l in (r.stdout + r.stderr).split('\n') if l and 'is never used' not in l]
-        if r.returncode != 0:
-            raise RuntimeError('pasmo failed:\n' + '\n'.join(errs))
-        for l in errs:
-            self.say(l)
+            raise MissingTool('the asm step needs pasmo (https://pasmo.speccy.org) or sjasmplus '
+                               '(https://github.com/z00m128/sjasmplus): put one on the PATH, or set PASMO or '
+                               'SJASMPLUS to it.  MANUAL.md, "Optional tools", says how to build them')
+        if pasmo and not os.environ.get('SJASMPLUS'):
+            r = subprocess.run([pasmo, '--name', src.stem[:10], mode,
+                                str(src), str(tap), str(sym)], capture_output=True, text=True)
+            errs = [l for l in (r.stdout + r.stderr).split('\n') if l and 'is never used' not in l]
+            if r.returncode != 0:
+                raise RuntimeError('pasmo failed:\n' + '\n'.join(errs))
+            for l in errs:
+                self.say(l)
+        else:
+            tap.write_bytes(sjasm_tap(sjasmplus, src, sym, loader=mode == '--tapbas'))
         self.need().insert_tape(tap)
         self.say(f'assembled {src.name} -> {tap} (in the deck)')
 

@@ -90,7 +90,7 @@ for rom in 48 128-0 128-1; do curl -fLO --retry 5 --retry-all-errors "$base/$rom
 
 - [speccy-basic](https://pypi.org/project/spectrum-basic/) (`pip install spectrum-basic`) for `.bas` files: typing a whole program in, the ROM as linter, BASIC to TAP.
 - [tzxtools](https://pypi.org/project/tzxtools/) (`pip install tzxtools`) for the disassembler, `zxdis.py`.
-- [pasmo](https://pasmo.speccy.org/), the Z80 assembler, for the `asm` step. MANUAL.md says how to build it.
+- [pasmo](https://pasmo.speccy.org/) or [sjasmplus](https://github.com/z00m128/sjasmplus), Z80 assemblers, for the `asm` step. Either will do. MANUAL.md says how to build them.
 
 ## What's here
 

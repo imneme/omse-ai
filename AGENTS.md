@@ -23,7 +23,7 @@ You can't see the Spectrum's screen, press its keys or hear it, and omse-ai is b
 - **`speccy-basic --show` output has tabs in it, so don't feed it to `zx.type`.** Type from the program's own source instead. (Found by Meow.)
 - **Machine code under BASIC** must preserve the alternate HL' and leave IY alone, or BASIC falls over later in a way that looks unrelated. MANUAL.md, "Machine code".
 - **Check when, not just whether.** A snapshot, a contact sheet or an `out/` file from an earlier run looks the same as a fresh one. When a result matters, make it again and look at the time.
-- **Missing pieces say so.** No ROMs, no Pillow, no pasmo or no speccy-basic each produce a one-line message saying what to install or where to put it. If you see a traceback instead, that's a bug worth reporting.
+- **Missing pieces say so.** No ROMs, no Pillow, no assembler or no speccy-basic each produce a one-line message saying what to install or where to put it. If you see a traceback instead, that's a bug worth reporting.
 
 ## A note from the agent who built it
 

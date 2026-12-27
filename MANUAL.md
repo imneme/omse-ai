@@ -45,6 +45,7 @@ This is the natural way for an agent to explore a program: one tool call per mov
 | `--dir DIR` | where `out/` and `snaps/` go | the current directory |
 | `--steps FILE.py` or `OMSE_AI_STEPS` | extra steps (below); `OMSE_AI_STEPS` is a list of files separated like `PATH` | none |
 | `PASMO` | the pasmo assembler, for the `asm` step | `pasmo` on the `PATH` |
+| `SJASMPLUS` | the sjasmplus assembler, for the `asm` step instead of pasmo | `sjasmplus` on the `PATH`, used if there's no pasmo |
 
 Options go before the command: `./speccy.py --dir ~/work --roms ~/roms run game.zx`.
 
@@ -70,7 +71,7 @@ One step per line. `#` starts a comment. Frame counts take seconds too (`wait 2s
 | `hold CHORD N` / `press CHORD` / `release [CHORD]` | hold keys for N frames, the way games want them: `hold 9 48`, `hold Q+P 20` |
 | `joy RLDUF [N]` | Kempston joystick: the letters of the directions held, `F` for fire |
 | `tape PATH` / `load [PATH]` / `tapbas PATH.bas` | put a TAP in the deck / (insert it and) `LOAD ""` / a .bas made into a TAP in memory, then `LOAD ""` |
-| `asm PATH.asm [code]` | assemble with pasmo into `out/NAME.tap` with a BASIC loader (or a bare CODE block), put in the deck; `load` runs it |
+| `asm PATH.asm [code]` | assemble with pasmo or sjasmplus into `out/NAME.tap` with a BASIC loader (or a bare CODE block), put in the deck; `load` runs it |
 | `savetape NAME` | write what has been SAVEd as a .tap: every SAVE since the machine was booted, not only the latest |
 | `shot NAME [noborder] [xN]` | a PNG of the screen (2× unless `xN`) |
 | `every N` / `grab [LABEL]` / `sheet NAME [cols] [title]` | collect a frame every N frames while running / collect this one / write them as a contact sheet (`.png` and a `_960.jpg` preview) |
@@ -231,7 +232,7 @@ A 48K snapshot also leaves a few bytes of dead stack below SP, where the PC was 
 
 Code called from BASIC with `USR` must **preserve the alternate HL'**, which the ROM needs to get back to BASIC, so avoid `EXX` or save it. **Never change IY while the ROM's interrupt handler can run**: it reaches the system variables through IY. Either disable interrupts while you use IY, or install your own IM 2 handler, and an IM 2 handler that hands on to `$0038` afterwards must leave IY alone too. To call code without disturbing the random-number seed (as `RANDOMIZE USR` does), use `POKE 0, 0*USR addr`: the POKE into ROM does nothing.
 
-`asm` assembles with pasmo and puts the result in the deck; `until ADDR` and `run_until` stop at an address; `regs` and `peek` show the state. `zxdis.py` disassembles the ROM or a file. For a clean code/data split of any program, the core has an **execution map**: `zx.lib.zx_execmap(zx.z, 1, -1)` starts counting opcode fetches at every address (the last argument restricts counting to while one bank is paged at `0xC000`), and `zx.lib.zx_execmap_get(zx.z)` points at 65,536 counts. That's the input SkoolKit's `sna2ctl -m` wants.
+`asm` assembles with pasmo or sjasmplus and puts the result in the deck; `until ADDR` and `run_until` stop at an address; `regs` and `peek` show the state. `zxdis.py` disassembles the ROM or a file. For a clean code/data split of any program, the core has an **execution map**: `zx.lib.zx_execmap(zx.z, 1, -1)` starts counting opcode fetches at every address (the last argument restricts counting to while one bank is paged at `0xC000`), and `zx.lib.zx_execmap_get(zx.z)` points at 65,536 counts. That's the input SkoolKit's `sna2ctl -m` wants.
 
 **A ROM of your own** (`Speccy(rom=PATH)`) runs on its own terms: the tape traps and the print hooks behind `printed()` work only for a ROM with Sinclair's bytes at their addresses, so yours keeps whatever code it has at `04C2h` and `0562h`. Two things still assume Sinclair's ROM: loading a snapshot (it goes through the `RETN` at `0072h`), and `type()` and `wait_ready()`, which know the 48K editor. Use `press`, `release` and `tap` for keys, and `run` or `run_until` to wait.
 
@@ -241,13 +242,15 @@ Code called from BASIC with `USR` must **preserve the alternate HL'**, which the
 - **numpy** is required for the Next's pictures and sound (`Next.image`, `frame9_array`, `audio`) and by several test modules. `pip install numpy`.
 - **speccy-basic** (`pip install spectrum-basic`), Melissa O'Neill's BASIC toolkit, for `.bas` files: the `bas` command and the `basic`, `lint` and `tapbas` steps. It reads classic numbered BASIC and its own enhanced dialect (labels, `REPEAT`, multi-line `IF`), which it turns into classic numbered lines.
 - **tzxtools** (`pip install tzxtools`) for `zxdis.py`, and for looking inside tapes: `tzxls` lists blocks, `tzxcat -B` lists BASIC, `tzxcat -S` turns a SCREEN$ into a PNG.
-- **pasmo** for the `asm` step. It isn't packaged by Homebrew; build it from source, which takes a minute and needs only a C++ compiler:
+- **pasmo** or **sjasmplus** for the `asm` step. Either will do: everything in this repository assembles to the same bytes with both, and `tests/test_asm.py` checks it. pasmo is used if you have it, unless `SJASMPLUS` names the other. With sjasmplus the step wants the code in one piece, from one `ORG`. pasmo isn't packaged by Homebrew; build it from source, which takes a minute and needs only a C++ compiler:
 
   ```bash
   curl -fLO https://pasmo.speccy.org/bin/pasmo-0.5.5.tar.gz
   tar xzf pasmo-0.5.5.tar.gz && cd pasmo-0.5.5
   ./configure && make          # then put ./pasmo on your PATH, or set PASMO to it
   ```
+
+  [sjasmplus](https://github.com/z00m128/sjasmplus) isn't either; its INSTALL.md says how to build it (`git clone --recursive`, then `make`).
 - **SkoolKit** (`pip install skoolkit`) isn't used by omse-ai, but the annotated disassembly of the 48K ROM on its website (skoolkit.ca) names every routine, which beats remembering addresses, and its `sna2ctl -m` takes the execution map above.
 
 ## The core
