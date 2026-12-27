@@ -14,13 +14,11 @@ One place to download them:
 
 ```sh
 cd roms
-base='https://raw.githubusercontent.com/Abdess/retrobios/main/bios/Sinclair/ZX%20Spectrum'
-curl -fLO "$base/48.rom"
-curl -fLO "$base/128-0.rom"
-curl -fLO "$base/128-1.rom"
+base='https://raw.githubusercontent.com/Abdess/retrobios/13c561888d4d0cc2f8e00e53fe91405cc09ab7f1/bios/Sinclair/ZX%20Spectrum'
+for rom in 48 128-0 128-1; do curl -fLO --retry 5 --retry-all-errors "$base/$rom.rom"; done
 ```
 
-Keep the `-f`. Without it, a moved file downloads as a web page called `48.rom`: GitHub's "Page not found", with a success status. (That's how an earlier version of this recipe failed.) omse-ai refuses a ROM that's the wrong size or looks like HTML, and says so.
+The long number names one commit, so the files can't move from under the link (they have, once). Keep the `-f`. Without it, a moved file downloads as a web page called `48.rom`: GitHub's "Page not found", with a success status. (That's how an earlier version of this recipe failed.) omse-ai refuses a ROM that's the wrong size or looks like HTML, and says so.
 
 To check what you've got (`sha256sum` on Linux, `shasum -a 256` on a Mac):
 
